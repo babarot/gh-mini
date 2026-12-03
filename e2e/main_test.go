@@ -88,8 +88,8 @@ func (o *output) String() string {
 	return o.buf.String()
 }
 
-// tab opens a tab of its own, closed when the test ends, with no cookies
-// or storage.
+// tab opens a tab of its own, closed when the test ends, with no cookies.
+// Storage is cleared by app.start, per origin.
 func tab(t *testing.T) context.Context {
 	t.Helper()
 	if browser == nil {
@@ -104,7 +104,7 @@ func tab(t *testing.T) context.Context {
 		cancelTimeout()
 		cancel()
 	})
-	run(t, ctx, network.ClearBrowserCookies(), storage.ClearDataForOrigin("*", "all"))
+	run(t, ctx, network.ClearBrowserCookies())
 	return ctx
 }
 
@@ -208,6 +208,13 @@ func (a *app) start(ln net.Listener) {
 	pln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		a.t.Fatal(err)
+	}
+	// Clear what an earlier server on the same ports left in storage, one
+	// origin at a time, as Chrome no longer takes "*" for every origin
+	if browser != nil {
+		for _, addr := range []string{ln.Addr().String(), pln.Addr().String()} {
+			run(a.t, browser, storage.ClearDataForOrigin("http://"+addr, "all"))
+		}
 	}
 	srv, err := server.New(server.Options{
 		Root:        a.root,
