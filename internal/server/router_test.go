@@ -137,6 +137,42 @@ func TestRouter(t *testing.T) {
 	r.reject(t, `href="`+b+`/"`)
 }
 
+// A page of a directory served inside another is not one of the outer
+// one's: it cannot get the outer one to run an HTML file.
+func TestHTMLPreviewFromInnerDir(t *testing.T) {
+	isolateGit(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(base, "a", "p.html"), []byte("<p>p</p>"))
+	writeFile(t, filepath.Join(base, "a", "in", "r.md"), []byte("# R\n"))
+	site := NewSite(ServerOptions{ThemesDir: filepath.Join(base, "themes"), PreviewPort: testPreviewPort})
+	outer, err := site.Open(DirOptions{Root: filepath.Join(base, "a"), Name: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { outer.Close() })
+	inner, err := site.Open(DirOptions{Root: filepath.Join(base, "a", "in"), Name: "in"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { inner.Close() })
+	h := site.Handler()
+	for ref, preview := range map[string]bool{
+		outer.base + "/":       true,
+		outer.base + "/x.md":   true,
+		"/":                    true,
+		inner.base + "/r.md":   false,
+		inner.base + "/../in/": false,
+	} {
+		r := get(t, h, outer.base+"/p.html?preview=1", from(ref))
+		if got := strings.Contains(r.body, `data-kind="html"`); got != preview {
+			t.Errorf("from %s: preview %v, want %v", ref, got, preview)
+		}
+	}
+}
+
 func TestOpenRefuses(t *testing.T) {
 	_, dirs := newRouted(t, map[string]string{"a/x.md": "x"}, "a")
 	site := dirs["a"].site

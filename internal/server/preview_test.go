@@ -240,6 +240,9 @@ func TestHTMLPage(t *testing.T) {
 func TestHTMLPageFromAnotherDir(t *testing.T) {
 	srv, _ := newPreviewServer(t)
 	srv.base, srv.basePath = "/~/repo", "/~/repo"
+	if err := srv.site.addDir(srv); err != nil {
+		t.Fatal(err)
+	}
 	h := srv.Handler()
 	for ref, preview := range map[string]bool{
 		"/~/repo/":        true,
