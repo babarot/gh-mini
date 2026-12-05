@@ -81,9 +81,9 @@ func (s *Server) serveDir(w http.ResponseWriter, r *http.Request, snap *workspac
 				}
 			}
 		}
-		e.Href = href(child)
+		e.Href = s.href(child)
 		if e.Dir {
-			e.Href = dirHref(child)
+			e.Href = s.dirHref(child)
 		}
 		v.Entries = append(v.Entries, e)
 		if !e.Dir && readme == nil && isMarkdown(d.Name()) {
@@ -114,9 +114,9 @@ func (s *Server) serveDir(w http.ResponseWriter, r *http.Request, snap *workspac
 		}
 		child := path.Join(rel, name)
 		e := entry{Name: name, Status: st, Gone: true, Dir: st.Letter == "", Ago: "deleted"}
-		e.Href = href(child)
+		e.Href = s.href(child)
 		if e.Dir {
-			e.Href = dirHref(child)
+			e.Href = s.dirHref(child)
 		}
 		v.Entries = append(v.Entries, e)
 	}

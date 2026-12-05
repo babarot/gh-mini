@@ -143,8 +143,8 @@ func (s *Server) serveChangesPage(w http.ResponseWriter, r *http.Request) {
 			v.Scope = "uncommitted"
 		}
 		v.Scopes = []showTab{
-			{Label: "Since " + st.Base, Href: changesHref("", "all", ""), Count: len(st.Files), Current: v.Scope == "branch"},
-			{Label: "Uncommitted", Href: changesHref("uncommitted", "all", ""), Count: len(head.Files), Current: v.Scope == "uncommitted"},
+			{Label: "Since " + st.Base, Href: s.changesHref("", "all", ""), Count: len(st.Files), Current: v.Scope == "branch"},
+			{Label: "Uncommitted", Href: s.changesHref("uncommitted", "all", ""), Count: len(head.Files), Current: v.Scope == "uncommitted"},
 		}
 		if v.Scope == "uncommitted" {
 			st = head
@@ -175,7 +175,7 @@ func (s *Server) serveChangesPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if v.Scope != "branch" {
-			v.Tabs = append(v.Tabs, showTab{Label: x.label, Href: changesHref(v.Scope, x.key, ""), Count: n, Current: x.key == show})
+			v.Tabs = append(v.Tabs, showTab{Label: x.label, Href: s.changesHref(v.Scope, x.key, ""), Count: n, Current: x.key == show})
 		}
 	}
 	slices.Sort(paths)
@@ -189,7 +189,7 @@ func (s *Server) serveChangesPage(w http.ResponseWriter, r *http.Request) {
 		}
 		paths = []string{one}
 		v.One = true
-		v.All = changesHref(v.Scope, show, "")
+		v.All = s.changesHref(v.Scope, show, "")
 	}
 
 	o := diffOptions{scope: v.Scope, show: show, which: workspace.DiffAll, ignoreSpace: p.Settings["ignoreWhitespace"] == "true"}
@@ -252,7 +252,7 @@ func (s *Server) changedFile(st *workspace.Status, o diffOptions, rel string, pa
 		cf.Unstaged = inShow(f, "unstaged")
 	}
 	if f.Letter != "D" {
-		cf.Href = href(rel)
+		cf.Href = s.href(rel)
 	}
 	var df *diff.File
 	if f.X == "?" {
@@ -281,7 +281,7 @@ func (s *Server) changedFile(st *workspace.Status, o diffOptions, rel string, pa
 		case len(df.Hunks) == 0:
 			cf.Notice = "Empty file."
 		case fold && (lines > maxDiffLines || lines > *budget):
-			cf.Load = changesHref(o.scope, show, rel)
+			cf.Load = s.changesHref(o.scope, show, rel)
 		default:
 			*budget -= lines
 			cf.Diff = s.diffTable(st, which, df)
@@ -315,7 +315,7 @@ func filePathspecs(st *workspace.Status, rel string) []string {
 // changesHref is the Changes page of a scope, which shows changes, and
 // one file of them with file. The scope since the base is the page's
 // own, and needs no parameter.
-func changesHref(scope, show, file string) string {
+func (s *Server) changesHref(scope, show, file string) string {
 	q := url.Values{}
 	if scope == "uncommitted" {
 		q.Set("scope", scope)
@@ -327,9 +327,9 @@ func changesHref(scope, show, file string) string {
 		q.Set("file", file)
 	}
 	if len(q) == 0 {
-		return "/_mini/changes"
+		return s.base + "/_mini/changes"
 	}
-	return "/_mini/changes?" + q.Encode()
+	return s.base + "/_mini/changes?" + q.Encode()
 }
 
 func diffAnchor(rel string) string {
@@ -536,7 +536,7 @@ type fileChange struct {
 	Href string
 }
 
-func newFileChange(rel string, f *workspace.FileStatus) *fileChange {
+func (s *Server) newFileChange(rel string, f *workspace.FileStatus) *fileChange {
 	c := &fileChange{
 		Letter:  f.Letter,
 		Label:   strings.ToUpper(statusLabels[f.Letter][:1]) + statusLabels[f.Letter][1:],
@@ -544,7 +544,7 @@ func newFileChange(rel string, f *workspace.FileStatus) *fileChange {
 		Added:   f.Added,
 		Deleted: f.Deleted,
 		Binary:  f.Binary,
-		Href:    changesHref("", "all", "") + "#" + diffAnchor(rel),
+		Href:    s.changesHref("", "all", "") + "#" + diffAnchor(rel),
 	}
 	staged, unstaged := inShow(f, "staged"), inShow(f, "unstaged")
 	switch {
@@ -616,7 +616,7 @@ func (s *Server) serveDeleted(w http.ResponseWriter, r *http.Request, snap *work
 		s.render(w, p)
 		return
 	}
-	v := &fileView{Gone: true, Change: newFileChange(rel, f)}
+	v := &fileView{Gone: true, Change: s.newFileChange(rel, f)}
 	p.File = v
 	v.Commit = s.lastCommit(rel)
 	if v.Commit != nil && p.Settings["avatars"] == "false" {

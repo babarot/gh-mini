@@ -3,7 +3,7 @@
 // its <details> are open, and a dialog open on it, such as the settings
 // when one of them changes what the server renders.
 
-import { page, dirname, isImage } from "./util.js";
+import { page, base, dirname, isImage } from "./util.js";
 import { changedFiles } from "./status.js";
 
 const scrollKey = "gh-mini-scroll:" + location.pathname + location.search;
@@ -108,7 +108,7 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
   // back/forward cache and while the stream is lost: ask for them then
   const catchUp = async () => {
     try {
-      const r = await fetch(`/_mini/api/changes?since=${last}&boot=${encodeURIComponent(page.boot)}`, { cache: "no-store" });
+      const r = await fetch(`${base}/_mini/api/changes?since=${last}&boot=${encodeURIComponent(page.boot)}`, { cache: "no-store" });
       if (r.ok) onChange(await r.json());
     } catch (e) {}
   };

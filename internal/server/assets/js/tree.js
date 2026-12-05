@@ -1,6 +1,6 @@
 // The file tree in the sidebar, its filter and its toggle.
 
-import { page, load, save, href, dirname, isMarkdown, esc, ICON_DIR, ICON_FILE, ICON_CHEVRON, setCookie } from "./util.js";
+import { page, base, load, save, href, dirname, isMarkdown, esc, ICON_DIR, ICON_FILE, ICON_CHEVRON, setCookie } from "./util.js";
 import { changedFiles, changedDirs, onStatus } from "./status.js";
 
 const body = document.body;
@@ -297,7 +297,7 @@ function find(path) {
 
 // readDir reads the entries of a lazy directory into its node.
 async function readDir(path) {
-  const r = await fetch("/_mini/api/tree?path=" + encodeURIComponent(path), { cache: "no-store" });
+  const r = await fetch(base + "/_mini/api/tree?path=" + encodeURIComponent(path), { cache: "no-store" });
   const n = find(path);
   if (!n) return;
   if (!r.ok) {
@@ -319,7 +319,7 @@ async function readOpen() {
 }
 
 export async function fetchTree() {
-  const r = await fetch("/_mini/api/tree", { cache: "no-cache" });
+  const r = await fetch(base + "/_mini/api/tree", { cache: "no-cache" });
   tree = await r.json();
   loaded.clear();
   await readOpen();

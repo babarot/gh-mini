@@ -1,6 +1,8 @@
 // What changed since the last commit, as the server reads it from git: the
 // count in the top bar, and the letters the file tree shows.
 
+import { base } from "./util.js";
+
 const countEl = document.getElementById("mini.changes");
 
 // files are the changed files by path, each with its letter and lines.
@@ -19,7 +21,7 @@ export function onStatus(f) {
 // a git repository there is nothing to read.
 export async function fetchStatus() {
   if (!countEl) return { changed: [], etag: "" };
-  const r = await fetch("/_mini/api/status", { cache: "no-cache" });
+  const r = await fetch(base + "/_mini/api/status", { cache: "no-cache" });
   if (!r.ok) return { changed: [], etag: "" };
   const st = await r.json();
   const before = files;

@@ -101,8 +101,14 @@ type Server struct {
 	translations translationLayouts
 	// serving is the root as the About dialog shows it
 	serving string
-	prs     ghCache[pullRequest]
-	gists   ghCache[gistDetails]
+	// key tells this directory from the others a server may serve: the
+	// path it is known by, as dirPrefix gives it
+	key string
+	// base is put before the URLs of the pages and the APIs of this
+	// directory: "" while the directory is served from the root
+	base  string
+	prs   ghCache[pullRequest]
+	gists ghCache[gistDetails]
 }
 
 // New makes a site for one directory and opens the directory in it.
@@ -110,9 +116,15 @@ func New(sopts ServerOptions, dopts DirOptions) (*Server, error) {
 	return NewSite(sopts).Open(dopts)
 }
 
-// Open opens a directory to serve and, when reloading is on, starts
-// watching it.
+// Open opens a directory to serve from the root and, when reloading is
+// on, starts watching it.
 func (site *Site) Open(opts DirOptions) (*Server, error) {
+	return site.openAt("", opts)
+}
+
+// openAt opens a directory to serve under base, a path such as "/docs"
+// put before its URLs, or "" for the root.
+func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 	opts.Translations = normalizeTranslations(opts.Translations)
 	translations, err := parseTranslations(opts.Translations)
 	if err != nil {
@@ -127,27 +139,29 @@ func (site *Site) Open(opts DirOptions) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmpl, err := template.New("page.html").Funcs(template.FuncMap{
-		"href":    href,
-		"dirHref": dirHref,
+	home := homeDir()
+	s := &Server{
+		site:    site,
+		opts:    opts,
+		ws:      ws,
+		md:      markdown.New(),
+		hub:     newHub(),
+		renders: newRenderCache(maxRenderCache),
+		serving: shortenHome(opts.Root, home),
+		key:     dirPrefix(opts.Root, home),
+		base:    base,
+
+		translations: translations,
+	}
+	s.tmpl, err = template.New("page.html").Funcs(template.FuncMap{
+		"href":    s.href,
+		"dirHref": s.dirHref,
 		"join":    path.Join,
 		"inc":     func(i int) int { return i + 1 },
 	}).ParseFS(assets, "assets/page.html")
 	if err != nil {
 		ws.Close()
 		return nil, err
-	}
-	s := &Server{
-		site:    site,
-		opts:    opts,
-		ws:      ws,
-		md:      markdown.New(),
-		tmpl:    tmpl,
-		hub:     newHub(),
-		renders: newRenderCache(maxRenderCache),
-		serving: shortenHome(opts.Root, homeDir()),
-
-		translations: translations,
 	}
 	if site.opts.PreviewPort != 0 {
 		s.previewToken = newPreviewToken()
