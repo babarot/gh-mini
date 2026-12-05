@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,12 +58,13 @@ func newRouted(t *testing.T, files map[string]string, dirs ...string) (http.Hand
 
 func TestRouter(t *testing.T) {
 	h, dirs := newRouted(t, map[string]string{
-		"a/x.md":          "# A x\n",
-		"a/sub/s.md":      "# A sub\n",
-		"a/b/y.md":        "# B y\n",
-		"c d/z.md":        "# CD z\n",
-		"a/docs/guide.md": "# Guide\n",
-	}, "a", "a/b", "c d")
+		"a/x.md":           "# A x\n",
+		"a/sub/s.md":       "# A sub\n",
+		"a/b/y.md":         "# B y\n",
+		"c d/z.md":         "# CD z\n",
+		"J's (old) あ/w.md": "# J w\n",
+		"a/docs/guide.md":  "# Guide\n",
+	}, "a", "a/b", "c d", "J's (old) あ")
 	a, b, cd := dirs["a"].base, dirs["a/b"].base, dirs["c d"].base
 	if !strings.HasSuffix(cd, "/c%20d") {
 		t.Fatalf("key of a directory with a space: %q", cd)
@@ -72,6 +74,20 @@ func TestRouter(t *testing.T) {
 	// The longest key wins: a directory served inside another hides it
 	get(t, h, b+"/y.md").expect(t, http.StatusOK, "B y", `data-base="`+b+`"`)
 	get(t, h, cd+"/z.md").expect(t, http.StatusOK, "CD z")
+	// An escaped name is still the directory served inside the other
+	bName := strings.TrimPrefix(b, a+"/")
+	get(t, h, a+"/"+strings.ReplaceAll(bName, "b", "%62")+"/y.md").expect(t, http.StatusOK, "B y", `data-base="`+b+`"`)
+	// A path escaped otherwise than gh-mini does, as a browser leaves '
+	// and ( and may give hex digits in lower case, is the same path
+	j := dirs["J's (old) あ"].base
+	other := strings.NewReplacer("%27", "'", "%28", "(", "%29", ")", "%E3%81%82", "%e3%81%82").Replace(j)
+	if other == j {
+		t.Fatalf("key %q escapes nothing to test", j)
+	}
+	get(t, h, other+"/w.md").expect(t, http.StatusOK, "J w")
+	if r := get(t, h, other); r.header.Get("Location") != j+"/" {
+		t.Errorf("redirect to %q, want %q", r.header.Get("Location"), j+"/")
+	}
 	get(t, h, a+"/_mini/api/tree").expect(t, http.StatusOK, `"x.md"`)
 
 	for target, want := range map[string]string{
@@ -82,6 +98,10 @@ func TestRouter(t *testing.T) {
 		a + "//x.md":         a + "/x.md",
 		a + "/x.md/":         a + "/x.md",
 		b + "/../docs/guide": a + "/docs/guide",
+		// Escaped, the dots and slash are still a way up, to the directory
+		// the path then is in
+		b + "/..%2Fdocs/guide":   a + "/docs/guide",
+		b + "/%2e%2e/docs/guide": a + "/docs/guide",
 	} {
 		// 301 from the directory, 307 from the mux cleaning the path
 		if r := get(t, h, target); (r.code != http.StatusMovedPermanently && r.code != http.StatusTemporaryRedirect) || r.header.Get("Location") != want {
@@ -94,6 +114,10 @@ func TestRouter(t *testing.T) {
 	r.expect(t, http.StatusOK, `href="`+a+`/"`, `href="`+b+`/"`, `href="`+cd+`/"`)
 	lan := func(r *http.Request) { r.Host = "192.168.1.20:6419" }
 	r = get(t, h, "/", lan)
+	r.expect(t, http.StatusOK, "listed on this machine only")
+	r.reject(t, a+"/")
+	// The name is what any client may send
+	r = get(t, h, "/", func(r *http.Request) { r.RemoteAddr = "192.168.1.30:50000" })
 	r.expect(t, http.StatusOK, "listed on this machine only")
 	r.reject(t, a+"/")
 
@@ -118,6 +142,10 @@ func TestOpenRefuses(t *testing.T) {
 	site := dirs["a"].site
 	if _, err := site.Open(DirOptions{Root: dirs["a"].opts.Root, Name: "a"}); err == nil {
 		t.Error("a directory served twice")
+	}
+	// The one serving it keeps its previews
+	if got := site.previewDir(httptest.NewRequest(http.MethodGet, "http://"+dirs["a"].previewID+".localhost/", nil)); got != dirs["a"] {
+		t.Error("opening a directory again took the previews of the one serving it")
 	}
 	if _, err := site.Open(DirOptions{Root: "/", Name: "root"}); !errors.Is(err, errReserved) {
 		t.Errorf("the root of the file system: %v", err)

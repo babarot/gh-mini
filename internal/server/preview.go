@@ -214,8 +214,8 @@ func (s *Server) fromOwnPage(r *http.Request) bool {
 	if err != nil || ref.Host != r.Host {
 		return false
 	}
-	p := ref.EscapedPath()
-	return s.base == "" || p == "/" || p == s.base || strings.HasPrefix(p, s.base+"/")
+	// Unescaped, as the browser may escape the path otherwise than gh-mini
+	return s.base == "" || ref.Path == "/" || under(ref.Path, s.basePath)
 }
 
 // previewURL is the file in the iframe of a page showing its preview.

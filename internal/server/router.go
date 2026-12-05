@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 )
@@ -62,18 +64,35 @@ func (site *Site) removeDir(s *Server) {
 	}
 }
 
-// dirFor is the directory an escaped path is in, by the longest key it
-// starts with, or nil.
+// dirFor is the directory a path is in, by the longest key it starts
+// with, or nil. Both are compared unescaped: a browser escapes a path
+// otherwise than gh-mini does, leaving ' and ( as they are, and so may a
+// URL copied from it, and hex digits may be in either case.
 func (site *Site) dirFor(p string) *Server {
 	site.dirsMu.Lock()
 	defer site.dirsMu.Unlock()
 	var found *Server
-	for base, s := range site.dirs {
-		if (p == base || strings.HasPrefix(p, base+"/")) && (found == nil || len(base) > len(found.base)) {
+	for _, s := range site.dirs {
+		if under(p, s.basePath) && (found == nil || len(s.basePath) > len(found.basePath)) {
 			found = s
 		}
 	}
 	return found
+}
+
+// cleanPath is a path with no empty, . or .. segments, ending in a slash
+// as it did.
+func cleanPath(p string) string {
+	c := path.Clean("/" + p)
+	if strings.HasSuffix(p, "/") && c != "/" {
+		c += "/"
+	}
+	return c
+}
+
+// under tells whether an unescaped path is base or under it.
+func under(p, base string) bool {
+	return p == base || strings.HasPrefix(p, base+"/")
 }
 
 // Dirs are the directories the site serves, by their keys.
@@ -95,14 +114,18 @@ func (site *Site) Handler() http.Handler {
 	mux.Handle("/_mini/static/", site.static)
 	mux.HandleFunc("/_mini/theme/", site.serveTheme)
 	mux.HandleFunc("/_mini/events", site.serveEvents)
-	// The mux redirects a path not clean, such as //a or /a/../b, before
-	// it gets here, prefix and all
 	mux.HandleFunc("/", site.route)
 	return site.checkHost(mux)
 }
 
 func (site *Site) route(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.EscapedPath()
+	p := r.URL.Path
+	// A path routed is clean once unescaped, as the directory resolves it
+	// so: the mux sends on /a/..%2Fb, clean as it is written
+	if c := cleanPath(p); c != p {
+		http.Redirect(w, r, withQuery((&url.URL{Path: c}).EscapedPath(), r), http.StatusMovedPermanently)
+		return
+	}
 	if p == "/" {
 		site.serveList(w, r, http.StatusOK)
 		return
@@ -112,7 +135,7 @@ func (site *Site) route(w http.ResponseWriter, r *http.Request) {
 		site.serveList(w, r, http.StatusNotFound)
 		return
 	}
-	rest := strings.TrimPrefix(p, s.base)
+	rest := strings.TrimPrefix(p, s.basePath)
 	if rest == "" {
 		http.Redirect(w, r, withQuery(s.base+"/", r), http.StatusMovedPermanently)
 		return
@@ -121,8 +144,7 @@ func (site *Site) route(w http.ResponseWriter, r *http.Request) {
 	r2 := new(http.Request)
 	*r2 = *r
 	u := *r.URL
-	u.Path, _ = url.PathUnescape(rest)
-	u.RawPath = rest
+	u.Path, u.RawPath = rest, ""
 	r2.URL = &u
 	s.mux.ServeHTTP(w, r2)
 }
@@ -153,7 +175,7 @@ func (site *Site) serveList(w http.ResponseWriter, r *http.Request, code int) {
 		Static:   site.static.prefix(),
 		Theme:    site.listTheme(r),
 		NotFound: code == http.StatusNotFound,
-		Shown:    loopback(r.Host),
+		Shown:    fromThisMachine(r),
 	}
 	if stored := storedSettings(r); stored["mode"] == "light" || stored["mode"] == "dark" {
 		v.Mode = stored["mode"]
@@ -174,6 +196,18 @@ func (site *Site) serveList(w http.ResponseWriter, r *http.Request, code int) {
 	if err := listTmpl.Execute(w, v); err != nil {
 		fmt.Fprintf(w, "<pre>%s</pre>", template.HTMLEscapeString(err.Error()))
 	}
+}
+
+// fromThisMachine tells a request from a browser on this machine: one at
+// a loopback name, from a loopback address. The name alone is what any
+// client may send; an SSH tunnel still comes from a loopback address.
+func fromThisMachine(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	return loopback(r.Host) && ip != nil && ip.IsLoopback()
 }
 
 // listTheme is the theme the viewer picked, as the directories' pages show

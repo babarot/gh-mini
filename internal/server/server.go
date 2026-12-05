@@ -11,6 +11,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"path"
 	"slices"
@@ -123,6 +124,8 @@ type Server struct {
 	// base is put before the URLs of the pages and the APIs of this
 	// directory: "" while the directory is served from the root
 	base string
+	// basePath is base unescaped, which requests are routed by
+	basePath string
 	// gen tells this server of the directory from one before it, which
 	// numbered its changes on its own
 	gen   string
@@ -133,7 +136,12 @@ type Server struct {
 // New makes a site for one directory and opens the directory in it, to
 // be served from the root by the Server's Handler.
 func New(sopts ServerOptions, dopts DirOptions) (*Server, error) {
-	return NewSite(sopts).openAt("", dopts)
+	s, err := NewSite(sopts).openAt("", dopts)
+	if err != nil {
+		return nil, err
+	}
+	s.site.openPreview(s)
+	return s, nil
 }
 
 // Open opens a directory for the site to serve under its key and, when
@@ -151,6 +159,9 @@ func (site *Site) Open(opts DirOptions) (*Server, error) {
 		s.Close()
 		return nil, err
 	}
+	// Only once it is the directory's server, not to take the previews
+	// of another serving it already
+	site.openPreview(s)
 	return s, nil
 }
 
@@ -187,6 +198,7 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 		translations: translations,
 	}
 	s.previewID = previewID(s.key)
+	s.basePath, _ = url.PathUnescape(base)
 	s.tmpl, err = template.New("page.html").Funcs(template.FuncMap{
 		"href":    s.href,
 		"dirHref": s.dirHref,
@@ -205,7 +217,6 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 		}
 	}
 	s.mux = s.dirMux()
-	site.openPreview(s)
 	return s, nil
 }
 
