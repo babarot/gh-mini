@@ -578,15 +578,24 @@ func TestRunBackground(t *testing.T) {
 	}
 }
 
+// A missing target is told before starting another gh-mini.
+func TestRunBackgroundMissingTarget(t *testing.T) {
+	err := run([]string{"-b", "--no-open", filepath.Join(t.TempDir(), "nope")}, io.Discard, io.Discard)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("err = %v, want one for a missing file", err)
+	}
+}
+
 // A gh-mini that cannot start tells why, and --background exits with its
 // status.
 func TestRunBackgroundFails(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var stderr strings.Builder
-	err := run([]string{"-b", "--no-open", filepath.Join(t.TempDir(), "nope")}, io.Discard, &stderr)
+	err := run([]string{"-b", "--no-open", "--host", "256.0.0.1", t.TempDir()}, io.Discard, &stderr)
 	if code, ok := errors.AsType[exitCode](err); !ok || code != 1 {
 		t.Errorf("err = %v, want exit status 1", err)
 	}
-	if !strings.Contains(stderr.String(), "no such file or directory") {
+	if !strings.Contains(stderr.String(), "gh-mini: listen tcp") {
 		t.Errorf("stderr does not tell why:\n%s", stderr.String())
 	}
 }
@@ -632,6 +641,21 @@ func TestRunOpensServerRunning(t *testing.T) {
 		}
 		if want := "gh-mini: already serving " + root + " at " + tt.want + "\n"; stdout.String() != want {
 			t.Errorf("%s: stdout = %q, want %q", tt.target, stdout.String(), want)
+		}
+
+		// With --background too, which then starts nothing
+		stdout.Reset()
+		go func() { done <- run([]string{"-b", "--no-open", "-p", "0", tt.target}, &stdout, io.Discard) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("-b %s: %v", tt.target, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("-b %s: served again", tt.target)
+		}
+		if want := "gh-mini: already serving " + root + " at " + tt.want + "\n"; stdout.String() != want {
+			t.Errorf("-b %s: stdout = %q, want %q", tt.target, stdout.String(), want)
 		}
 	}
 	var out strings.Builder

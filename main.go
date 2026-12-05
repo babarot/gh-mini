@@ -194,11 +194,6 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 		return shutdown(stop, stderr)
 	}
-	ready, backgrounded := backgrounded()
-	if c.background && !backgrounded {
-		return background(args, stdout, stderr)
-	}
-
 	root, open, err := resolve(c.target)
 	if err != nil {
 		return err
@@ -212,6 +207,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 			openBrowser(url)
 		}
 		return nil
+	}
+	// Started again only to serve: what is wrong with the target, and a
+	// gh-mini serving it already, are told by the one started first
+	ready, backgrounded := backgrounded()
+	if c.background && !backgrounded {
+		return background(args, stdout, stderr)
 	}
 
 	ln, err := listen(c.host, c.port)

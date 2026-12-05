@@ -29,7 +29,8 @@ var executable = os.Executable
 // background starts gh-mini again with args, out of the terminal's
 // session, and relays what it writes until it serves. It returns then,
 // and the gh-mini keeps serving until --shutdown stops it. A gh-mini that
-// fails to start exits with its status.
+// fails to start exits with its status, and one that ends well, having
+// opened another gh-mini, returns as it does.
 func background(args []string, stdout, stderr io.Writer) error {
 	exe, err := executable()
 	if err != nil {
@@ -64,14 +65,15 @@ func background(args []string, stdout, stderr io.Writer) error {
 	if <-out && <-errs {
 		return cmd.Process.Release()
 	}
-	// It ended before it served, and told why
+	// It ended before it served, and told why. One that ends well has
+	// found a gh-mini serving the directory since, and opened it
 	if err := cmd.Wait(); err != nil {
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok && ee.ExitCode() > 0 {
 			return exitCode(ee.ExitCode())
 		}
 		return err
 	}
-	return exitCode(1)
+	return nil
 }
 
 // relay copies the lines of r to w until the line token, and tells
