@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.4.0](https://github.com/babarot/gh-mini/compare/v0.3.0...v0.4.0) - 2026-12-05
+### New Features
+- Add --background to return once serving by @babarot in https://github.com/babarot/gh-mini/pull/36
+### Bug fixes
+- Clear the browser tests' storage per origin by @babarot in https://github.com/babarot/gh-mini/pull/34
+
 ## [v0.3.0](https://github.com/babarot/gh-mini/compare/v0.2.2...v0.3.0) - 2026-11-20
 ### New Features
 - List the gh-mini servers running, and stop them by @babarot in https://github.com/babarot/gh-mini/pull/32
