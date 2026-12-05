@@ -4,7 +4,7 @@ An HTML file's Preview shows it as a browser does, with its styles, images and s
 
 ## How previews are served
 
-The preview comes from a second port, at a name of the directory's own under `localhost`, such as `http://4628ff3d930b0881.localhost:7420`, so the file's scripts run in an origin of their own and cannot reach gh-mini's pages. The page that shows a preview puts a token in its URL, which a page on another site does not have; what the preview loads or links to needs none. A path in the file starting with `/` resolves against the directory gh-mini serves.
+The preview comes from a second port, at a name of the directory's own under `localhost`, such as `http://4628ff3d930b0881.localhost:7420`, so the file's scripts run in an origin of their own and cannot reach gh-mini's pages, nor the previews of another directory gh-mini serves. The page that shows a preview puts a token in its URL, which a page on another site does not have; what the preview loads or links to needs none. A path in the file starting with `/` resolves against the directory gh-mini serves.
 
 The port is a free one, printed at start; set it with `--preview-port`. It listens on this machine only, whatever `--host` says, and a page opened from another machine shows HTML files as code. Through an SSH tunnel, forward the preview port too, to the same port number.
 

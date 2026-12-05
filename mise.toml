@@ -43,6 +43,6 @@ run = "go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./..."
 
 [tasks.dev]
 description = "Serve DIR (internal/markdown/testdata) on PORT (7419) with air, rebuilding on changes: [DIR=<dir>] [PORT=<port>] mise run dev"
-# Another port than the default 6419 keeps out of the way of a gh-mini
-# already running
+# Another port than the default 6419 keeps the build in a gh-mini of its
+# own, rather than opening the directory in one already running there
 run = 'air -- -p "${PORT:-7419}" "${DIR:-internal/markdown/testdata}"'

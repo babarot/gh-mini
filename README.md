@@ -7,7 +7,7 @@
 
 # gh-mini
 
-A small, local GitHub for a directory of Markdown.
+A small, local GitHub for directories of Markdown.
 
 ```sh
 gh-mini            # serve the current directory
@@ -15,7 +15,7 @@ gh-mini docs/      # serve another directory
 gh-mini notes.md   # serve the current directory and open notes.md
 ```
 
-It opens `http://localhost:6419/` with:
+One gh-mini serves every directory you open on its port, each under its path, such as `http://localhost:6419/~/notes/`, with:
 
 - a file tree with a file finder (press `t`), and directory pages that show their README, as GitHub does
 - Markdown rendered as GitHub renders it: alerts, task lists, footnotes, Mermaid, math, emoji
@@ -53,22 +53,24 @@ nix profile install github:babarot/nur-packages#gh-mini
 
 ## Flags
 
-| Flag | Default | |
-|---|---|---|
-| `-p`, `--port` | `6419` | Port; the next free one is used when it is taken |
-| `--host` | `localhost` | Address to listen on |
-| `--no-open` | | Do not open the browser |
-| `-b`, `--background` | | Return once serving, and keep serving until `--shutdown` |
-| `--no-reload` | | Do not reload pages when files change |
-| `--no-changes` | | Do not read what changed since the last commit |
-| `--theme` | `$GH_MINI_THEME` | Theme until one is picked in the settings |
-| `--theme-dir` | `~/.config/gh-mini/themes` | Directory of themes |
-| `--preview-port` | a free one | Port HTML previews are served on, printed at start |
-| `--skip` | `.git,node_modules,.DS_Store` | Names left out of the tree |
-| `--translations` | `$GH_MINI_TRANSLATIONS`, else `suffix` | How translations are named |
-| `--list` | | Print the gh-mini servers running, a port, a GitHub repository and a directory to a line |
-| `--shutdown` | | Stop the gh-mini servers on the ports or serving the directories given, or on the lines of `--list` in stdin |
-| `--version` | | Print the version |
+| Flag | Default | Of | |
+|---|---|---|---|
+| `-p`, `--port` | `6419` | | Port of the gh-mini to serve the directory, started on it when there is none; `0` starts one on a free port |
+| `--no-open` | | | Do not open the browser |
+| `-b`, `--background` | | | Return once serving, and keep serving the directory until `--shutdown` |
+| `--host` | `localhost` | server | Address to listen on |
+| `--preview-port` | a free one | server | Port HTML previews are served on, printed at start |
+| `--theme` | `$GH_MINI_THEME` | server | Theme until one is picked in the settings |
+| `--theme-dir` | `~/.config/gh-mini/themes` | server | Directory of themes |
+| `--no-reload` | | directory | Do not reload pages when files change |
+| `--no-changes` | | directory | Do not read what changed since the last commit |
+| `--skip` | `.git,node_modules,.DS_Store` | directory | Names left out of the tree |
+| `--translations` | `$GH_MINI_TRANSLATIONS`, else `suffix` | directory | How translations are named |
+| `--list` | | | Print the directories served, a port, a GitHub repository and a directory to a line |
+| `--shutdown` | | | Stop the gh-mini on the ports, or serving the directories, given, or the directories on the lines of `--list` in stdin |
+| `--version` | | | Print the version |
+
+The flags of the server are those of the gh-mini that started it; given to a gh-mini that opens its directory in one running, they have no effect. The flags of a directory open it again with them (see [Several directories](docs/guides/servers.md)).
 
 How you like to see the pages, such as the theme, is picked in the settings in the page (press `,`).
 
@@ -86,7 +88,7 @@ An HTML file's preview runs its scripts. They run in an origin of their own and 
 - [HTML previews](docs/guides/html-previews.md): how previews are served, and what their scripts can do
 - [Translations](docs/guides/translations.md): how translations are named, and how to name yours otherwise
 - [Themes](docs/guides/themes.md): writing a theme of your own
-- [Several at once](docs/guides/servers.md): finding the gh-mini servers running, and stopping them
+- [Several directories](docs/guides/servers.md): how one gh-mini serves them, and how to list and stop them
 
 ## License
 

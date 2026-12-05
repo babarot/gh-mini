@@ -21,7 +21,7 @@ The gear button opens a menu with the keyboard shortcuts (or press `?`), an Abou
 | Open a changed file at | The file | What the page of a changed file shows first: the file, or its diff |
 | Avatars | on | Show the author of a file's last commit with their picture on GitHub, which asks GitHub for it by their email |
 
-The settings are kept per browser, and hold for every gh-mini on `localhost`.
+The settings are kept per browser, and hold for every directory and every gh-mini on `localhost`.
 
 ## Settings and flags
 
