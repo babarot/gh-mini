@@ -42,6 +42,15 @@ func TestStreamMergesChanges(t *testing.T) {
 	if got, theme := st.take(); len(got) != 0 || theme {
 		t.Errorf("still pending after take: %+v, theme %v", got, theme)
 	}
+
+	// A directory served again numbers its changes from one: they are not
+	// merged with those of the server before
+	ss.publish(change{Dir: "/a", Gen: "1", Paths: []string{"old.md"}, Seq: 42})
+	ss.publish(change{Dir: "/a", Gen: "3", Paths: []string{"new.md"}, Seq: 1})
+	got, _ = st.take()
+	if len(got) != 2 || got[0].Gen != "1" || got[0].Seq != 42 || got[1].Gen != "3" || got[1].Seq != 1 || !slices.Equal(got[1].Paths, []string{"new.md"}) {
+		t.Errorf("changes of two generations = %+v", got)
+	}
 	ss.unsubscribe(st)
 	ss.publish(change{Dir: "/a"})
 	if got, _ := st.take(); len(got) != 0 {

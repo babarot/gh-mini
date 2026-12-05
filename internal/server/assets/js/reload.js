@@ -118,14 +118,28 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
       if (r.ok) onChange(await r.json());
     } catch (e) {}
   };
+  // A theme saved while the page had no stream, in the back/forward cache
+  // or while the stream was lost, was told to no one: the page reads the
+  // theme again when it has the stream back, though not the first time
+  let attached = false;
+  const onAttached = () => {
+    if (attached) onTheme();
+    attached = true;
+    catchUp();
+  };
   // Every stream starts by telling the server's boot ID. Another server,
   // perhaps with other code, means reading it all again; the same one, a
   // stream opened again, may have missed changes meanwhile
+  let booted = false;
   const onBoot = (boot) => {
     if (boot !== page.boot) reload();
-    else catchUp();
+    else {
+      if (booted) onTheme();
+      catchUp();
+    }
+    booted = true;
   };
-  subscribe(onChange, onTheme, onBoot, catchUp);
+  subscribe(onChange, onTheme, onBoot, onAttached);
 }
 
 // inPageDir tells whether a path is under the directory the page shows.
@@ -148,18 +162,19 @@ function underDir(p) {
 
 // subscribe calls onChange with every change the server tells, onTheme
 // when a theme was saved, onBoot with the boot ID a stream starts with,
-// and catchUp once the page is passed the stream, on subscribing and on
+// and onAttached once the page is passed the stream, on subscribing and on
 // coming back from the back/forward cache, as changes may have been
 // missed before. The tabs share one connection through a shared worker
 // where there is one.
-function subscribe(onChange, onTheme, onBoot, catchUp) {
+function subscribe(onChange, onTheme, onBoot, onAttached) {
   if (!window.SharedWorker) {
     const es = new EventSource("/_mini/events");
     es.onmessage = (e) => onChange(JSON.parse(e.data));
     es.addEventListener("theme", () => onTheme());
     // Every stream starts with it, the first one and one opened again
     es.addEventListener("boot", (e) => onBoot(e.data));
-    window.addEventListener("pageshow", (e) => { if (e.persisted) catchUp(); });
+    onAttached();
+    window.addEventListener("pageshow", (e) => { if (e.persisted) onAttached(); });
     return;
   }
   const worker = new SharedWorker(new URL("./events-worker.js", import.meta.url), { name: "gh-mini-events" });
@@ -167,7 +182,7 @@ function subscribe(onChange, onTheme, onBoot, catchUp) {
     const c = JSON.parse(e.data);
     // The worker may have its stream open already, and tells no boot ID
     // to a tab that comes later, but that it is passed the stream
-    if (c.attached) catchUp();
+    if (c.attached) onAttached();
     else if (c.boot !== undefined) onBoot(c.boot);
     else if (c.event === "theme") onTheme();
     else onChange(c);

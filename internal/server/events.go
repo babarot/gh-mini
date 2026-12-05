@@ -152,25 +152,32 @@ func (sub *subscriber) take() (change, bool) {
 // an earlier one are merged, a pending change for each directory, rather
 // than queued, so none is lost however slow the browser is.
 type stream struct {
-	mu   sync.Mutex
-	dirs map[string]*subscriber
+	mu sync.Mutex
+	// dirs are the pending changes by directory and generation: those of
+	// a server of the directory before this one are numbered on their own
+	// and are not merged with this one's
+	dirs map[dirGen]*subscriber
 	// order is the directories with a change pending, the first changed
 	// first
-	order []string
+	order []dirGen
 	// theme tells that a theme changed, which is no directory's
 	theme bool
 	// ready has a value while anything is pending
 	ready chan struct{}
 }
 
+// dirGen is a directory and the generation of the server of it.
+type dirGen struct{ dir, gen string }
+
 func (st *stream) add(c change) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	sub := st.dirs[c.Dir]
+	k := dirGen{c.Dir, c.Gen}
+	sub := st.dirs[k]
 	if sub == nil {
 		sub = &subscriber{ready: make(chan struct{}, 1)}
-		st.dirs[c.Dir] = sub
-		st.order = append(st.order, c.Dir)
+		st.dirs[k] = sub
+		st.order = append(st.order, k)
 	}
 	sub.add(c)
 	st.signal()
@@ -194,8 +201,8 @@ func (st *stream) signal() {
 func (st *stream) take() (changes []change, theme bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	for _, dir := range st.order {
-		if c, ok := st.dirs[dir].take(); ok {
+	for _, k := range st.order {
+		if c, ok := st.dirs[k].take(); ok {
 			changes = append(changes, c)
 		}
 	}
@@ -215,7 +222,7 @@ type streams struct {
 func (ss *streams) subscribe() *stream {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-	st := &stream{dirs: map[string]*subscriber{}, ready: make(chan struct{}, 1)}
+	st := &stream{dirs: map[dirGen]*subscriber{}, ready: make(chan struct{}, 1)}
 	if ss.subs == nil {
 		ss.subs = map[*stream]struct{}{}
 	}
