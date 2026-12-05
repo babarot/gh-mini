@@ -70,6 +70,10 @@ type layout struct {
 	Changes *changesView
 	Path    string
 	Crumbs  []crumb
+	// DirKey tells the directory from the others a server may serve, and
+	// URLBase is put before the URLs of its pages and APIs
+	DirKey  string
+	URLBase string
 	Ignored bool
 	// Settings holds the value of every setting, by key, and
 	// SettingSections what the settings dialog shows, page by page.
@@ -99,6 +103,8 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 		Name:     s.opts.Name,
 		Branch:   snap.Branch,
 		Path:     rel,
+		DirKey:   s.key,
+		URLBase:  s.base,
 		Settings: s.settings(r),
 		Reload:   s.opts.Reload,
 		Seq:      seqOf(r),
@@ -129,7 +135,7 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 		p.Title = rel + " · " + full
 		parts := strings.Split(rel, "/")
 		for i, name := range parts {
-			p.Crumbs = append(p.Crumbs, crumb{Name: name, Href: dirHref(strings.Join(parts[:i+1], "/"))})
+			p.Crumbs = append(p.Crumbs, crumb{Name: name, Href: s.dirHref(strings.Join(parts[:i+1], "/"))})
 		}
 		p.Ignored = snap.Ignored(rel)
 	}
@@ -151,6 +157,16 @@ func (s *Server) render(w http.ResponseWriter, p *page) {
 	if err := s.tmpl.Execute(w, p); err != nil {
 		fmt.Fprintf(w, "<pre>%s</pre>", template.HTMLEscapeString(err.Error()))
 	}
+}
+
+// href is the URL of a file of this directory, under its base.
+func (s *Server) href(rel string) string {
+	return s.base + href(rel)
+}
+
+// dirHref is the URL of a directory of this directory, under its base.
+func (s *Server) dirHref(rel string) string {
+	return s.base + dirHref(rel)
 }
 
 // dirHref is the URL of a directory under the root.

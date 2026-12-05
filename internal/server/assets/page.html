@@ -19,7 +19,7 @@
 {{- end}}
 <script type="module" src="{{.Static}}/assets/js/main.js"></script>
 </head>
-<body data-path="{{.Path}}" data-kind="{{.Kind}}" data-name="{{.Name}}"{{if .Gist}} data-gist="1"{{end}}{{if .Reload}} data-reload="1" data-seq="{{.Seq}}" data-boot="{{.Boot}}"{{with .Changes}} data-status="{{.ETag}}"{{end}}{{end}}{{if .SidebarHidden}} class="sidebar-hidden"{{end}}>
+<body data-path="{{.Path}}" data-kind="{{.Kind}}" data-name="{{.Name}}" data-key="{{.DirKey}}" data-base="{{.URLBase}}"{{if .Gist}} data-gist="1"{{end}}{{if .Reload}} data-reload="1" data-seq="{{.Seq}}" data-boot="{{.Boot}}"{{with .Changes}} data-status="{{.ETag}}"{{end}}{{end}}{{if .SidebarHidden}} class="sidebar-hidden"{{end}}>
 
 <header class="topbar">
   <button class="icon-btn" id="mini.sidebar-toggle" title="Toggle file tree" aria-label="Toggle file tree" aria-controls="mini.sidebar" aria-expanded="{{if .SidebarHidden}}false{{else}}true{{end}}">
@@ -39,7 +39,7 @@
     <a class="owner" data-gist-owner hidden></a>
     <span class="sep" data-gist-owner hidden>/</span>
     {{- end}}
-    <a href="/">{{.Repo}}</a>
+    <a href="{{dirHref ""}}">{{.Repo}}</a>
   </div>
   {{- if and .Gist .Gist.Lookup}}
   <span class="branch" data-gist-secret title="Secret gist: only those with its URL see it" hidden>
@@ -64,7 +64,7 @@
   {{- end}}
   {{- end}}
   {{- with .Changes}}
-  <a class="changes" id="mini.changes" href="/_mini/changes" title="{{if .Base}}Changes since {{.Base}}{{else}}Uncommitted changes{{end}}"{{if not .Files}} hidden{{end}}{{if eq $.Kind "changes"}} aria-current="page"{{end}}>
+  <a class="changes" id="mini.changes" href="{{$.URLBase}}/_mini/changes" title="{{if .Base}}Changes since {{.Base}}{{else}}Uncommitted changes{{end}}"{{if not .Files}} hidden{{end}}{{if eq $.Kind "changes"}} aria-current="page"{{end}}>
     <svg class="octicon" viewBox="0 0 16 16" width="16" height="16"><path d="M1 1.75C1 .784 1.784 0 2.75 0h7.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 15H2.75A1.75 1.75 0 0 1 1 13.25Zm1.75-.25a.25.25 0 0 0-.25.25v11.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V4.664a.25.25 0 0 0-.073-.177l-2.914-2.914a.25.25 0 0 0-.177-.073ZM8 3.25a.75.75 0 0 1 .75.75v1.5h1.5a.75.75 0 0 1 0 1.5h-1.5v1.5a.75.75 0 0 1-1.5 0V7h-1.5a.75.75 0 0 1 0-1.5h1.5V4A.75.75 0 0 1 8 3.25Zm-3 8a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1-.75-.75Z"></path></svg>
     <span data-files>{{.Files}} {{if eq .Files 1}}change{{else}}changes{{end}}</span>
     <span class="added" data-added>+{{.Added}}</span>
@@ -238,7 +238,7 @@
         would read as a directory */}}
       {{- $lead := or (not .Gist) (eq .Path ".")}}
       {{- if $lead}}
-      <a href="/">{{.Repo}}</a>
+      <a href="{{dirHref ""}}">{{.Repo}}</a>
       {{- end}}
       {{- range $i, $c := .Crumbs}}
       {{- if or $lead $i}}

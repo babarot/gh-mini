@@ -5,6 +5,7 @@
 // too.
 
 import { onStatus } from "./status.js";
+import { base } from "./util.js";
 
 const button = document.getElementById("mini.branch");
 const panel = document.getElementById("mini.branch-panel");
@@ -89,7 +90,7 @@ function render() {
 
   // The changes since the base are on the Changes page, unless changes
   // are not shown
-  const changes = document.getElementById("mini.changes") ? "/_mini/changes" : "";
+  const changes = document.getElementById("mini.changes") ? base + "/_mini/changes" : "";
   const note = `Left ${b.base} at ${b.mergeBase}, as of the last fetch` + (changes ? ". Show the changes since" : "");
   const rows = [row("branch", standing(b), note, "", changes)];
   if (!b.detached) {
@@ -112,7 +113,7 @@ function render() {
 export async function refreshBranch() {
   if (!button) return;
   try {
-    const r = await fetch("/_mini/api/branch", { cache: "no-store" });
+    const r = await fetch(base + "/_mini/api/branch", { cache: "no-store" });
     const b = r.ok ? await r.json() : null;
     if (b) {
       branch = b;
@@ -126,7 +127,7 @@ export async function refreshBranch() {
 export async function refreshPR() {
   if (!button) return;
   try {
-    const r = await fetch("/_mini/api/pr", { cache: "no-store" });
+    const r = await fetch(base + "/_mini/api/pr", { cache: "no-store" });
     pr = r.status === 200 ? await r.json() : null;
   } catch (e) {
     return;

@@ -1,6 +1,8 @@
 // A gist's owner, description and whether it is secret are known to
 // GitHub only: the page asks gh-mini, which asks gh, once shown.
 
+import { base } from "./util.js";
+
 const body = document.body;
 
 export async function initGist() {
@@ -8,7 +10,7 @@ export async function initGist() {
   const desc = document.querySelector("[data-gist-desc]");
   let d = null;
   try {
-    const r = await fetch("/_mini/api/gist", { cache: "no-store" });
+    const r = await fetch(base + "/_mini/api/gist", { cache: "no-store" });
     if (r.status === 200) d = await r.json();
   } catch (e) {}
   // Not told, or nothing to tell: the line goes rather than stay empty

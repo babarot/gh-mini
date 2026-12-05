@@ -326,7 +326,7 @@ func (s *Server) langTabs(tr translationLayouts, rel string) []langTab {
 	for _, m := range members {
 		tabs = append(tabs, langTab{
 			Label:   langLabel(m.Lang),
-			Href:    href(m.Rel),
+			Href:    s.href(m.Rel),
 			Current: m.Rel == rel,
 		})
 	}

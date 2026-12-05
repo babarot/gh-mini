@@ -13,13 +13,33 @@ import (
 // does not hold it, as a translation in ja/ is, links and shows images
 // next to it, while the page resolves them next to itself. prefix is the
 // way from the page's directory to the README's, such as "ja/".
-//
-// Only the tags with a relative URL are written again; the rest of the
-// HTML is kept byte for byte.
 func rebase(content template.HTML, prefix string) template.HTML {
 	if prefix == "" {
 		return content
 	}
+	return rewriteURLs(content, func(u string) string { return rebaseURL(u, prefix) })
+}
+
+// withBase puts base before the URLs from the root in rendered HTML, such
+// as /docs/guide.md, which mean the root of the directory as on GitHub
+// they mean the root of the repository.
+func withBase(content template.HTML, base string) template.HTML {
+	if base == "" {
+		return content
+	}
+	return rewriteURLs(content, func(u string) string {
+		if strings.HasPrefix(u, "/") && !strings.HasPrefix(u, "//") {
+			return base + u
+		}
+		return u
+	})
+}
+
+// rewriteURLs writes again the URLs of the href, src, poster and srcset
+// attributes in rendered HTML, each as rewrite gives it. Only the tags
+// with a URL changed are written again; the rest of the HTML is kept byte
+// for byte.
+func rewriteURLs(content template.HTML, rewrite func(string) string) template.HTML {
 	var out bytes.Buffer
 	z := html.NewTokenizer(strings.NewReader(string(content)))
 	for {
@@ -40,9 +60,9 @@ func rebase(content template.HTML, prefix string) template.HTML {
 			var v string
 			switch a.Key {
 			case "href", "src", "poster":
-				v = rebaseURL(a.Val, prefix)
+				v = rewrite(a.Val)
 			case "srcset":
-				v = rebaseSrcset(a.Val, prefix)
+				v = rewriteSrcset(a.Val, rewrite)
 			default:
 				continue
 			}
@@ -72,15 +92,15 @@ func rebaseURL(u, prefix string) string {
 	return prefix + u
 }
 
-// rebaseSrcset rebases each URL of a srcset, such as "a.png 1x, b.png 2x".
-func rebaseSrcset(set, prefix string) string {
+// rewriteSrcset rewrites each URL of a srcset, such as "a.png 1x, b.png 2x".
+func rewriteSrcset(set string, rewrite func(string) string) string {
 	parts := strings.Split(set, ",")
 	for i, p := range parts {
 		f := strings.Fields(p)
 		if len(f) == 0 {
 			continue
 		}
-		f[0] = rebaseURL(f[0], prefix)
+		f[0] = rewrite(f[0])
 		parts[i] = strings.Join(f, " ")
 	}
 	return strings.Join(parts, ", ")

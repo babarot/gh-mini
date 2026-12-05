@@ -19,7 +19,7 @@ import (
 
 func (s *Server) renderMarkdown(src []byte) (template.HTML, markdown.Features, error) {
 	b, f, err := s.md.Render(src)
-	return template.HTML(b), f, err
+	return withBase(template.HTML(b), s.base), f, err
 }
 
 // renderCode highlights a source file with line numbers that link to #L<n>,

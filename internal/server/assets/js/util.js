@@ -11,7 +11,14 @@ export const page = {
   boot: body.dataset.boot || "",
 };
 
-const storeKey = "gh-mini:" + (body.dataset.name || "");
+// base is put before the URLs of the directory's pages and APIs: "" while
+// the directory is served from the root. The server's own files, themes
+// and event stream are not under it.
+export const base = body.dataset.base || "";
+
+// What is kept in localStorage is kept apart for each directory, by the
+// path the directory is known by
+const storeKey = "gh-mini:" + (body.dataset.key || "");
 
 export function load(key, fallback) {
   try {
@@ -41,8 +48,8 @@ export function closeOnBackdrop(dialog) {
 }
 
 export function href(path, dir) {
-  if (!path || path === ".") return "/";
-  const u = "/" + path.split("/").map(encodeURIComponent).join("/");
+  if (!path || path === ".") return base + "/";
+  const u = base + "/" + path.split("/").map(encodeURIComponent).join("/");
   return dir ? u + "/" : u;
 }
 

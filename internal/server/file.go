@@ -105,11 +105,11 @@ func (s *Server) servePath(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.serveError(w, r, snap, rel, err)
 	case info.IsDir() && !strings.HasSuffix(r.URL.Path, "/"):
-		http.Redirect(w, r, withQuery(dirHref(rel), r), http.StatusMovedPermanently)
+		http.Redirect(w, r, withQuery(s.dirHref(rel), r), http.StatusMovedPermanently)
 	case !info.IsDir() && strings.HasSuffix(r.URL.Path, "/"):
 		// A file's page at a directory's URL would resolve its relative
 		// links one level too deep
-		http.Redirect(w, r, withQuery(href(rel), r), http.StatusMovedPermanently)
+		http.Redirect(w, r, withQuery(s.href(rel), r), http.StatusMovedPermanently)
 	case info.IsDir():
 		s.follow(snap, rel, rel)
 		s.serveDir(w, r, snap, rel)
@@ -243,7 +243,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, snap *workspa
 		v.Views = []viewTab{{Label: "Preview", Href: "?", Current: !plain}, {Label: "Code", Href: "?plain=1", Current: plain}}
 	}
 	if f := changeOf(p, snap, rel); f != nil {
-		v.Change = newFileChange(rel, f)
+		v.Change = s.newFileChange(rel, f)
 		if len(v.Views) == 0 {
 			v.Views = []viewTab{{Label: "Code", Href: "?", Current: true}}
 		}
