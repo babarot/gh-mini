@@ -1,22 +1,25 @@
 // Package instance keeps track of the gh-mini servers running on this
-// machine, so that one can list them and shut them down.
+// machine, so that a gh-mini can find the one on a port, open a directory
+// in it, list them and shut them down.
 //
 // A server registers itself with a file in Dir, named after its process,
-// telling the directory it serves, the URL it is reached at and a token
-// of its own. The token is all that lets a request shut it down: it is
-// in a file only the user can read, and a page in a browser cannot learn
-// it. A server killed before it removes its file leaves the file behind;
-// List finds the server gone and removes the file then.
+// telling its port, the URL it is reached at and a token of its own. The
+// token is all that lets a request open a directory in it or shut it
+// down: it is in a file only the user can read, and a page in a browser
+// cannot learn it, nor send it to another origin without a preflight. A
+// server killed before it removes its file leaves the file behind; List
+// finds the server gone and removes the file then.
 package instance
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -30,17 +33,23 @@ import (
 // Path is where the control requests are answered, under the server's URL.
 const Path = "/_mini/control/"
 
+// Protocol is the version of the control requests. A server of another
+// one, or of one before it, which wrote none, cannot be asked to open a
+// directory.
+const Protocol = 1
+
 // Instance is a gh-mini server, as its file tells it.
 type Instance struct {
 	PID  int    `json:"pid"`
 	Port int    `json:"port"`
-	Dir  string `json:"dir"`
 	URL  string `json:"url"`
-	// Repo is the GitHub repository of the origin remote, "owner/name",
-	// or "" when there is none.
-	Repo string `json:"repo,omitempty"`
 	// Token authorizes the control requests.
-	Token string `json:"token"`
+	Token    string `json:"token"`
+	Protocol int    `json:"protocol"`
+	Version  string `json:"version"`
+	// Loopback tells that the server listens on this machine only, not
+	// to other machines.
+	Loopback bool `json:"loopback"`
 
 	file string
 }
@@ -63,19 +72,20 @@ func Dir() (string, error) {
 // Register writes the file for the server of this process, in dir. The
 // Instance returned holds the token its Handler checks. Unregister removes
 // the file.
-func Register(dir string, port int, served, repo, url string) (*Instance, error) {
+func Register(dir string, port int, url, version string, loopback bool) (*Instance, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
 	in := &Instance{
-		PID:   os.Getpid(),
-		Port:  port,
-		Dir:   served,
-		Repo:  repo,
-		URL:   strings.TrimSuffix(url, "/"),
-		Token: hex.EncodeToString(b),
-		file:  filepath.Join(dir, strconv.Itoa(os.Getpid())+".json"),
+		PID:      os.Getpid(),
+		Port:     port,
+		URL:      strings.TrimSuffix(url, "/"),
+		Token:    hex.EncodeToString(b),
+		Protocol: Protocol,
+		Version:  version,
+		Loopback: loopback,
+		file:     filepath.Join(dir, strconv.Itoa(os.Getpid())+".json"),
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -108,39 +118,6 @@ func Register(dir string, port int, served, repo, url string) (*Instance, error)
 // List, so there is nothing to do when it cannot be.
 func (in *Instance) Unregister() {
 	_ = os.Remove(in.file)
-}
-
-// Handler answers the control requests for the server, at Path: GET ping
-// tells it is running, POST shutdown calls shutdown after answering.
-// Requests without the token are refused.
-func (in *Instance) Handler(shutdown func()) http.Handler {
-	var once sync.Once
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(token), []byte(in.Token)) != 1 {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		switch strings.TrimPrefix(r.URL.Path, Path) {
-		case "ping":
-			if r.Method != http.MethodGet {
-				w.Header().Set("Allow", "GET")
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-		case "shutdown":
-			if r.Method != http.MethodPost {
-				w.Header().Set("Allow", "POST")
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-			once.Do(shutdown)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // List returns the servers running, by port. The files of servers gone
@@ -189,12 +166,7 @@ func List(ctx context.Context, dir string) ([]*Instance, error) {
 			out = append(out, in)
 		}
 	}
-	slices.SortFunc(out, func(a, b *Instance) int {
-		if a.Port != b.Port {
-			return a.Port - b.Port
-		}
-		return strings.Compare(a.Dir, b.Dir)
-	})
+	slices.SortFunc(out, func(a, b *Instance) int { return a.Port - b.Port })
 	return out, nil
 }
 
@@ -249,10 +221,26 @@ func (in *Instance) Shutdown(ctx context.Context) error {
 }
 
 func (in *Instance) do(ctx context.Context, method, action string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, in.URL+Path+action, nil)
+	return in.send(ctx, client, method, action, nil)
+}
+
+// send makes a control request, with body as JSON when it is not nil.
+func (in *Instance) send(ctx context.Context, c *http.Client, method, action string, body any) (*http.Response, error) {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, in.URL+Path+action, r)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+in.Token)
-	return client.Do(req)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return c.Do(req)
 }
