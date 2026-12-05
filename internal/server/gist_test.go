@@ -54,7 +54,7 @@ func TestGistRoot(t *testing.T) {
 		`<title>mika / draft.md</title>`,
 		`<span class="meta">3 files</span>`,
 		`1 commit not pushed</span>`,
-		`<a class="gist-open" href="https://gist.github.com/mika/0123abcd">`,
+		`<a class="gist-open" href="https://gist.github.com/mika/0123abcd" data-gist-open>`,
 		// Every file, in boxes, with the features their Markdown needs
 		`<div class="box gist-file" id="file-retry-sh">`,
 		`<a class="btn" href="https://gist.github.com/mika/0123abcd#file-retry-sh">Gist</a>`,
@@ -78,7 +78,7 @@ func TestGistRoot(t *testing.T) {
 	}
 	// Not the README's box, not a branch, not a preview, not what git
 	// ignores, and no Gist button for what the gist does not have
-	r.reject(t, `class="box readme"`, `class="branch"`, `<iframe`, `id="file-skip-local"`,
+	r.reject(t, `class="box readme"`, `title="Current branch`, `<iframe`, `id="file-skip-local"`,
 		`#file-todo-md">Gist`, `#file-draft-md">Gist`)
 }
 
@@ -95,7 +95,7 @@ func TestGistFile(t *testing.T) {
 		`<title>retry.sh · draft.md</title>`,
 	)
 	// The first file names the gist, not a directory above the file
-	r.reject(t, "not pushed", "not on gist", `class="owner"`)
+	r.reject(t, "not pushed", "not on gist", `class="owner" href`)
 	if c := crumbs(r); strings.Contains(c, `href="/"`) {
 		t.Errorf("crumbs: %s", c)
 	}
@@ -121,7 +121,7 @@ func TestGistUnknown(t *testing.T) {
 	git(t, root, "update-ref", "-d", "refs/remotes/origin/main")
 	h := srv.Handler()
 	r := get(t, h, "/")
-	r.expect(t, 200, `<a class="gist-open" href="https://gist.github.com/0123abcd">`)
+	r.expect(t, 200, `<a class="gist-open" href="https://gist.github.com/0123abcd" data-gist-open>`)
 	r.reject(t, "not on gist", "not pushed", " files</span>", "#file-retry-sh\">Gist")
 	get(t, h, "/todo.md").reject(t, "not on gist", "not pushed")
 }
@@ -147,4 +147,43 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 func crumbs(r response) string {
 	c := r.body[strings.Index(r.body, `<div class="crumbs">`):]
 	return c[:strings.Index(c, "</div>")]
+}
+
+// The gist's details come from gh, asked once for a while, and the page
+// leaves room for them while gh is there to ask.
+func TestGistDetails(t *testing.T) {
+	calls := stubGH(t, `{"owner": {"login": "mika"}, "description": "Shell helpers", "public": false, "history": []}`)
+	_, srv := newGistServer(t, "https://gist.github.com/0123abcd.git")
+	h := srv.Handler()
+	for range 2 {
+		get(t, h, "/_mini/api/gist").expect(t, 200, `{"owner":"mika","description":"Shell helpers","public":false}`)
+	}
+	if got := callsOf(t, calls); len(got) != 1 || got[0] != "api gists/0123abcd" {
+		t.Errorf("gh ran as %q", got)
+	}
+	get(t, h, "/").expect(t, 200,
+		`<p class="gist-desc" data-gist-desc>Loading gist details…</p>`,
+		`<a class="owner" data-gist-owner hidden></a>`,
+		`data-gist-secret`,
+		`<span class="meta">1 revision</span>`)
+}
+
+// Without gh, or with gh not answering, there is nothing to wait for.
+func TestGistDetailsNone(t *testing.T) {
+	stubGH(t, "")
+	_, srv := newGistServer(t, "https://gist.github.com/mika/0123abcd.git")
+	h := srv.Handler()
+	get(t, h, "/_mini/api/gist").expect(t, 204)
+	// The owner is in the URL: no room is left for gh's
+	get(t, h, "/").reject(t, "data-gist-owner")
+
+	t.Setenv("PATH", t.TempDir())
+	_, srv = newGistServer(t, "https://gist.github.com/0123abcd.git")
+	get(t, srv.Handler(), "/_mini/api/gist").expect(t, 204)
+	get(t, srv.Handler(), "/").reject(t, "data-gist-desc", "data-gist-owner", "data-gist-secret")
+
+	// Nor outside a gist's clone
+	stubGH(t, `{"owner": {"login": "mika"}}`)
+	_, srv = newGistServer(t, "https://github.com/mika/notes.git")
+	get(t, srv.Handler(), "/_mini/api/gist").expect(t, 204)
 }

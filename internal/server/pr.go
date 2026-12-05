@@ -13,8 +13,8 @@ import (
 const (
 	// prTimeout bounds a run of gh, which asks GitHub.
 	prTimeout = 5 * time.Second
-	// prMaxAge is how long a pull request's state is kept: it is merged
-	// or closed on GitHub, with nothing changed here.
+	// prMaxAge is how long what gh told is kept, such as a pull request's
+	// state: it is merged or closed on GitHub, with nothing changed here.
 	prMaxAge = time.Minute
 )
 
@@ -27,17 +27,18 @@ type pullRequest struct {
 	URL   string `json:"url"`
 }
 
-// prCache keeps the pull request of a branch at a commit for a while, and
-// runs gh once for the requests that come while it runs.
-type prCache struct {
+// ghCache keeps what gh told of a key for a while, such as the pull
+// request of a branch at a commit, and runs gh once for the requests that
+// come while it runs.
+type ghCache[T any] struct {
 	mu   sync.Mutex
 	key  string
 	at   time.Time
-	pr   *pullRequest
+	v    *T
 	wait chan struct{}
 }
 
-func (c *prCache) get(key string, find func() *pullRequest) *pullRequest {
+func (c *ghCache[T]) get(key string, find func() *T) *T {
 	c.mu.Lock()
 	for c.wait != nil {
 		wait := c.wait
@@ -47,18 +48,18 @@ func (c *prCache) get(key string, find func() *pullRequest) *pullRequest {
 	}
 	if c.key == key && time.Since(c.at) < prMaxAge {
 		defer c.mu.Unlock()
-		return c.pr
+		return c.v
 	}
 	wait := make(chan struct{})
 	c.wait = wait
 	c.mu.Unlock()
 
-	pr := find()
+	v := find()
 	c.mu.Lock()
-	c.key, c.at, c.pr, c.wait = key, time.Now(), pr, nil
+	c.key, c.at, c.v, c.wait = key, time.Now(), v, nil
 	c.mu.Unlock()
 	close(wait)
-	return pr
+	return v
 }
 
 // ghPullRequest asks gh for the pull request of a branch on GitHub, or

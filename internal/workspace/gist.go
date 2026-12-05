@@ -15,6 +15,8 @@ type GistState struct {
 	Files map[string]bool
 	// Unpushed counts the commits HEAD has that the gist has not.
 	Unpushed int
+	// Revisions counts the gist's revisions, the commits of its branch.
+	Revisions int
 }
 
 // Gist returns what the gist holds, or nil when the origin is no gist, or
@@ -68,5 +70,6 @@ func gitGistState(dir string) *GistState {
 		since = "@{upstream}"
 	}
 	s.Unpushed, _ = strconv.Atoi(gitOutput(dir, "rev-list", "--count", since+"..HEAD"))
+	s.Revisions, _ = strconv.Atoi(gitOutput(dir, "rev-list", "--count", ref))
 	return s
 }

@@ -1,8 +1,12 @@
 package server
 
 import (
+	"context"
+	"encoding/json"
 	"html/template"
 	"io/fs"
+	"net/http"
+	"os/exec"
 	"sort"
 	"strings"
 	"unicode"
@@ -22,6 +26,9 @@ type gistView struct {
 	Title string
 	// State is what the gist holds, nil when that cannot be known.
 	State *workspace.GistState
+	// Lookup is set when gh is there to tell the gist's owner, description
+	// and whether it is secret, which the page asks for once shown.
+	Lookup bool
 }
 
 // gistURL is the page of a gist on GitHub, under its owner when known.
@@ -54,7 +61,7 @@ func (s *Server) newGistView(snap *workspace.Snapshot) *gistView {
 	if o.Gist == "" {
 		return nil
 	}
-	v := &gistView{ID: o.Gist, Owner: o.GistOwner, URL: gistURL(o), Title: s.opts.Name, State: s.ws.Gist()}
+	v := &gistView{ID: o.Gist, Owner: o.GistOwner, URL: gistURL(o), Title: s.opts.Name, State: s.ws.Gist(), Lookup: s.gh != ""}
 	if names := s.gistFiles(snap); len(names) > 0 {
 		v.Title = names[0]
 	}
@@ -99,10 +106,11 @@ func (g *gistView) missing(rel string) bool {
 type gistRoot struct {
 	// Files counts the files on the gist, and Unpushed the commits not
 	// pushed to it; Known is set when those could be read.
-	Files    int
-	Unpushed int
-	Known    bool
-	Boxes    []gistBox
+	Files     int
+	Unpushed  int
+	Revisions int
+	Known     bool
+	Boxes     []gistBox
 	// More counts the files left out once the boxes grew too large.
 	More int
 	Dirs []string
@@ -136,7 +144,7 @@ const maxGistBoxes = maxRender
 func (s *Server) newGistRoot(g *gistView, entries []entry) (*gistRoot, markdown.Features) {
 	v := &gistRoot{}
 	if g.State != nil {
-		v.Known, v.Files, v.Unpushed = true, len(g.State.Files), g.State.Unpushed
+		v.Known, v.Files, v.Unpushed, v.Revisions = true, len(g.State.Files), g.State.Unpushed, g.State.Revisions
 	}
 	var f markdown.Features
 	var total int64
@@ -217,4 +225,52 @@ func gistTitle(g *gistView) string {
 		return g.Owner + " / " + g.Title
 	}
 	return g.Title
+}
+
+// gistDetails is what only GitHub knows of a gist, as gh tells it.
+type gistDetails struct {
+	Owner       string `json:"owner"`
+	Description string `json:"description"`
+	Public      bool   `json:"public"`
+}
+
+// ghGist asks gh for a gist's details, or nil: gh not signed in, GitHub not
+// reached, or no such gist.
+func ghGist(gh, id string) *gistDetails {
+	ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, gh, "api", "gists/"+id).Output()
+	if err != nil {
+		return nil
+	}
+	var v struct {
+		Owner struct {
+			Login string
+		}
+		Description string
+		Public      bool
+	}
+	if json.Unmarshal(out, &v) != nil || v.Owner.Login == "" {
+		return nil
+	}
+	return &gistDetails{Owner: v.Owner.Login, Description: v.Description, Public: v.Public}
+}
+
+// serveGist serves the gist's details as JSON, or nothing: without gh, gh
+// not signed in or offline, or outside a gist's clone. The page asks for
+// them once shown, as gh may take a while.
+func (s *Server) serveGist(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id := s.ws.Origin().Gist
+	if s.gh == "" || id == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	d := s.gists.get(id, func() *gistDetails { return ghGist(s.gh, id) })
+	if d == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(d)
 }
