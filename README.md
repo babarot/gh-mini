@@ -76,7 +76,7 @@ How you like to see the pages, such as the theme, is picked in the settings in t
 
 ## HTML previews
 
-An HTML file's preview runs its scripts. They run in an origin of their own and cannot reach gh-mini's pages, but, as with `python -m http.server`, they can read the files gh-mini serves and send them anywhere. Preview only files you trust.
+An HTML file's preview runs its scripts. They run in an origin of their own and cannot reach gh-mini's pages, but, as with `python -m http.server`, they can read the files of the directory gh-mini serves them from and send them anywhere. Preview only files you trust.
 
 ## Guides
 

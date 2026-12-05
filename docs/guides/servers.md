@@ -7,7 +7,7 @@ $ gh mini ~/notes
 gh-mini: serving /Users/me/notes at http://localhost:6419/~/notes/
 ```
 
-The top of the server, `http://localhost:6419/`, lists the directories it serves, when opened on this machine.
+The top of the server, `http://localhost:6419/`, lists the directories it serves, when opened on this machine. gh-mini does not serve the root of the file system, whose path is the top, nor a directory out of the home directory whose path starts with `/~` or `/_mini`, which would be taken for another.
 
 ## The port picks the gh-mini
 
@@ -18,7 +18,7 @@ $ gh mini ~/src/gh-mini
 gh-mini: serving /Users/me/src/gh-mini at http://localhost:6419/~/src/gh-mini/, on the gh-mini on port 6419
 ```
 
-A file in a directory served there is opened in it, wherever it is given from. A directory below one served, given as a directory, is served on its own.
+A file in a directory served there is opened in it, wherever it is given from, unless flags of a directory are given with it, which are for a directory of its own. A directory below one served, given as a directory, is served on its own.
 
 ```console
 $ gh mini ~/notes/todo.md
@@ -29,7 +29,7 @@ gh-mini: serving /Users/me/notes at http://localhost:6419/~/notes/todo.md, on th
 
 ## Flags given to a gh-mini running
 
-The flags of a directory, `--skip`, `--translations`, `--no-changes` and `--no-reload`, apply to the directory: given again, they open it again with them, and the pages open on it reload. The flags of the server, `--host`, `--preview-port`, `--theme` and `--theme-dir`, are those it was started with; given to a gh-mini that finds one running, they have no effect, and it says so. To start the server with others, stop it first.
+The flags of a directory, `--skip`, `--translations`, `--no-changes` and `--no-reload`, apply to the directory: given again, they open it again with them, and the pages open on it reload. The flags of the server, `--host`, `--preview-port`, `--theme` and `--theme-dir`, are those it was started with; given to a gh-mini that finds one running, they have no effect, and it says so. `--host` asking to show the directory to other machines is taken as it is when the server listens to them already. To start the server with others, stop it first.
 
 A gh-mini meant for this machine only, as with the default `--host localhost`, does not open its directory in one listening to other machines too, which would show it to them: give it another port, or `--host` to show it to them. A gh-mini of another version is not asked to open one either: stop it with `--shutdown` and its port, then run gh-mini again.
 
