@@ -1,35 +1,51 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/babarot/gh-mini/internal/workspace"
 )
 
-// However many changes come before the stream writes, none is lost.
-func TestSubscriberMergesChanges(t *testing.T) {
-	h := newHub()
-	sub := h.subscribe()
+// However many changes come before the stream writes, none is lost: each
+// directory's are merged into one, and a theme saved is told once.
+func TestStreamMergesChanges(t *testing.T) {
+	var ss streams
+	st := ss.subscribe()
 	for _, c := range []change{
-		{Paths: []string{"a.md"}},
-		{Paths: []string{"b.md", "a.md"}},
-		{Structure: true},
-		{Theme: true},
-		{Paths: []string{"c.md"}},
-		{Paths: []string{"d.md"}},
+		{Dir: "/a", Gen: "1", Paths: []string{"a.md"}, Seq: 1},
+		{Dir: "/b", Gen: "2", Paths: []string{"x.md"}, Seq: 1},
+		{Dir: "/a", Gen: "1", Paths: []string{"b.md", "a.md"}, Seq: 2},
+		{Dir: "/a", Gen: "1", Structure: true, Seq: 3},
+		{Dir: "/b", Gen: "2", Paths: []string{"y.md"}, Seq: 2},
 	} {
-		h.publish(c)
+		ss.publish(c)
 	}
-	<-sub.ready
-	got, ok := sub.take()
-	if !ok {
-		t.Fatal("nothing pending")
+	ss.publishTheme()
+	ss.publishTheme()
+	<-st.ready
+	got, theme := st.take()
+	if len(got) != 2 || !theme {
+		t.Fatalf("pending = %+v, theme %v", got, theme)
 	}
-	if !slices.Equal(got.Paths, []string{"a.md", "b.md", "c.md", "d.md"}) || !got.Structure || !got.Theme {
-		t.Errorf("merged change = %+v", got)
+	if a := got[0]; a.Dir != "/a" || a.Gen != "1" || !slices.Equal(a.Paths, []string{"a.md", "b.md"}) || !a.Structure || a.Seq != 3 {
+		t.Errorf("first directory's change = %+v", a)
 	}
-	if _, ok := sub.take(); ok {
-		t.Error("still pending after take")
+	if b := got[1]; b.Dir != "/b" || b.Gen != "2" || !slices.Equal(b.Paths, []string{"x.md", "y.md"}) || b.Structure || b.Seq != 2 {
+		t.Errorf("second directory's change = %+v", b)
+	}
+	if got, theme := st.take(); len(got) != 0 || theme {
+		t.Errorf("still pending after take: %+v, theme %v", got, theme)
+	}
+	ss.unsubscribe(st)
+	ss.publish(change{Dir: "/a"})
+	if got, _ := st.take(); len(got) != 0 {
+		t.Errorf("told after unsubscribing: %+v", got)
 	}
 }
 
@@ -63,8 +79,9 @@ func TestHubSince(t *testing.T) {
 	}
 }
 
-// A page of another server, started before this one, is told to read
-// everything again: its numbers are not this server's.
+// A page of another server, started before this one or serving the
+// directory before this one, is told to read everything again: its numbers
+// are not this server's.
 func TestServeChangesBoot(t *testing.T) {
 	root, _ := newTestRepo(t)
 	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
@@ -73,14 +90,80 @@ func TestServeChangesBoot(t *testing.T) {
 	}
 	t.Cleanup(func() { srv.Close() })
 	srv.hub.publish(change{Paths: []string{"a.md"}})
-	for boot, resync := range map[string]bool{srv.site.boot: false, "other": true, "": true} {
-		r := get(t, srv.Handler(), "/_mini/api/changes?since=0&boot="+boot)
+	for _, tt := range []struct {
+		boot, gen string
+		resync    bool
+	}{
+		{srv.site.boot, srv.gen, false},
+		{"other", srv.gen, true},
+		{"", srv.gen, true},
+		{srv.site.boot, "other", true},
+		{srv.site.boot, "", true},
+	} {
+		r := get(t, srv.Handler(), "/_mini/api/changes?since=0&boot="+tt.boot+"&gen="+tt.gen)
 		var c change
 		if err := json.Unmarshal([]byte(r.body), &c); err != nil {
-			t.Fatalf("boot %q: %v: %s", boot, err, r.body)
+			t.Fatalf("boot %q, gen %q: %v: %s", tt.boot, tt.gen, err, r.body)
 		}
-		if c.Resync != resync || c.Seq != 1 || (!resync && !slices.Equal(c.Paths, []string{"a.md"})) {
-			t.Errorf("boot %q: %+v", boot, c)
+		if c.Resync != tt.resync || c.Seq != 1 || c.Dir != srv.key || c.Gen != srv.gen || (!tt.resync && !slices.Equal(c.Paths, []string{"a.md"})) {
+			t.Errorf("boot %q, gen %q: %+v", tt.boot, tt.gen, c)
 		}
+	}
+}
+
+// The directories of a site share one event stream, which tells each
+// change with its directory's key and generation, and a theme saved on
+// its own.
+func TestSiteEvents(t *testing.T) {
+	site := NewSite(ServerOptions{})
+	var srvs []*Server
+	for _, name := range []string{"one", "two"} {
+		root, _ := newTestRepo(t)
+		srv, err := site.Open(DirOptions{Root: root, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { srv.Close() })
+		srvs = append(srvs, srv)
+	}
+	if srvs[0].key == srvs[1].key || srvs[0].gen == srvs[1].gen {
+		t.Fatalf("two directories with key %q and generation %q", srvs[0].key, srvs[0].gen)
+	}
+	ts := httptest.NewServer(srvs[0].Handler())
+	t.Cleanup(ts.Close)
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/_mini/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := bufio.NewScanner(resp.Body)
+	next := func(prefix string) string {
+		t.Helper()
+		for lines.Scan() {
+			if l := lines.Text(); strings.HasPrefix(l, prefix) {
+				return strings.TrimPrefix(l, prefix)
+			}
+		}
+		t.Fatalf("no line %q: %v", prefix, lines.Err())
+		return ""
+	}
+	if boot := next("data: "); boot != site.boot {
+		t.Fatalf("boot %q, want %q", boot, site.boot)
+	}
+	srvs[1].notify(workspace.Event{Paths: []string{"b.md"}})
+	var c change
+	if err := json.Unmarshal([]byte(next("data: ")), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Dir != srvs[1].key || c.Gen != srvs[1].gen || !slices.Equal(c.Paths, []string{"b.md"}) || c.Seq != 1 {
+		t.Errorf("change = %+v", c)
+	}
+	srvs[0].notify(workspace.Event{Theme: true})
+	if e := next("event: "); e != "theme" {
+		t.Errorf("event %q, want theme", e)
+	}
+	if srvs[0].hub.current() != 0 {
+		t.Error("a theme saved was numbered as a change of the directory")
 	}
 }

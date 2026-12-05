@@ -6,9 +6,12 @@ export const page = {
   path: body.dataset.path || ".",
   kind: body.dataset.kind,
   reload: Boolean(body.dataset.reload),
-  // The latest change the page shows, and the server's start
+  // The directory the page is of, the latest change of it the page shows,
+  // the server's start, and the generation of the server of the directory
+  key: body.dataset.key || "",
   seq: Number(body.dataset.seq || 0),
   boot: body.dataset.boot || "",
+  gen: body.dataset.gen || "",
 };
 
 // base is put before the URLs of the directory's pages and APIs: "" while

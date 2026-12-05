@@ -65,6 +65,13 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
   // told twice, by the stream and by catching up, is taken once
   let last = page.seq;
   const onChange = (c) => {
+    // The stream tells the changes of every directory the server serves
+    if (c.dir !== page.key) return;
+    // Another server of the directory numbered its changes on its own
+    if (c.gen !== page.gen) {
+      reload();
+      return;
+    }
     if (!c.resync && c.seq <= last) return;
     last = Math.max(last, c.seq || 0);
     if (c.head) {
@@ -83,8 +90,7 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
         else if (changed.includes(page.path)) reload();
       });
     }
-    if (!c.theme && !c.structure && !c.resync && !c.paths?.length && !c.dirs?.length) return;
-    if (c.theme) onTheme();
+    if (!c.structure && !c.resync && !c.paths?.length && !c.dirs?.length) return;
     if (c.structure || c.resync) onStructure();
     else onFiles(c.paths, c.dirs);
     if (c.resync) {
@@ -108,7 +114,7 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
   // back/forward cache and while the stream is lost: ask for them then
   const catchUp = async () => {
     try {
-      const r = await fetch(`${base}/_mini/api/changes?since=${last}&boot=${encodeURIComponent(page.boot)}`, { cache: "no-store" });
+      const r = await fetch(`${base}/_mini/api/changes?since=${last}&boot=${encodeURIComponent(page.boot)}&gen=${encodeURIComponent(page.gen)}`, { cache: "no-store" });
       if (r.ok) onChange(await r.json());
     } catch (e) {}
   };
@@ -119,7 +125,7 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
     if (boot !== page.boot) reload();
     else catchUp();
   };
-  subscribe(onChange, onBoot, catchUp);
+  subscribe(onChange, onTheme, onBoot, catchUp);
 }
 
 // inPageDir tells whether a path is under the directory the page shows.
@@ -140,15 +146,17 @@ function underDir(p) {
   return dir === "." || p.startsWith(dir + "/");
 }
 
-// subscribe calls onChange with every change the server tells, onBoot with
-// the boot ID a stream starts with, and catchUp once the page is passed
-// the stream, on subscribing and on coming back from the back/forward
-// cache, as changes may have been missed before. The tabs share one
-// connection through a shared worker where there is one.
-function subscribe(onChange, onBoot, catchUp) {
+// subscribe calls onChange with every change the server tells, onTheme
+// when a theme was saved, onBoot with the boot ID a stream starts with,
+// and catchUp once the page is passed the stream, on subscribing and on
+// coming back from the back/forward cache, as changes may have been
+// missed before. The tabs share one connection through a shared worker
+// where there is one.
+function subscribe(onChange, onTheme, onBoot, catchUp) {
   if (!window.SharedWorker) {
     const es = new EventSource("/_mini/events");
     es.onmessage = (e) => onChange(JSON.parse(e.data));
+    es.addEventListener("theme", () => onTheme());
     // Every stream starts with it, the first one and one opened again
     es.addEventListener("boot", (e) => onBoot(e.data));
     window.addEventListener("pageshow", (e) => { if (e.persisted) catchUp(); });
@@ -161,6 +169,7 @@ function subscribe(onChange, onBoot, catchUp) {
     // to a tab that comes later, but that it is passed the stream
     if (c.attached) catchUp();
     else if (c.boot !== undefined) onBoot(c.boot);
+    else if (c.event === "theme") onTheme();
     else onChange(c);
   };
   worker.port.start();

@@ -81,7 +81,7 @@ func TestHandlerEventsHead(t *testing.T) {
 	// writes where the watcher looks, though origin's directory is new
 	git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	writeFile(t, filepath.Join(root, ".git", "FETCH_HEAD"), []byte("x\n"))
-	waitFor(t, ch, func(c change) bool { return c.Head })
+	waitFor(t, ch, func(c told) bool { return c.Head })
 }
 
 // On a branch, the pages count what changed since it left the base, and

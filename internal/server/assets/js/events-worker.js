@@ -9,6 +9,12 @@ events.onmessage = (e) => {
   for (const port of ports) port.postMessage(e.data);
 };
 
+// A theme saved is no directory's, and every tab takes it
+events.addEventListener("theme", () => {
+  const msg = JSON.stringify({ event: "theme" });
+  for (const port of ports) port.postMessage(msg);
+});
+
 // Not kept for tabs that come later: while the stream is down, the last
 // one may be from a server that is gone, and a tab from the new one would
 // reload until the stream is back

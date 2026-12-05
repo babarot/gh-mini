@@ -41,6 +41,20 @@ func TestLiveReload(t *testing.T) {
 	}
 }
 
+// A theme saved is loaded again by the page, which does not reload.
+func TestLiveTheme(t *testing.T) {
+	a := newApp(t, map[string]string{"a.md": "# A\n", ".themes/github.css": ":root {}\n"})
+	ctx := tab(t)
+	open(t, ctx, a.URL("/a.md"))
+	subscribed(t, ctx)
+	eval[any](t, ctx, `window.marker = 1`)
+	a.write(".themes/github.css", ":root { --x: 1; }\n")
+	waitFor(t, ctx, `document.getElementById("mini.theme").href.includes("?t=")`)
+	if !eval[bool](t, ctx, `window.marker === 1`) {
+		t.Error("the page reloaded for a theme")
+	}
+}
+
 // A file added shows in the tree, and a page not found becomes the file
 // once it is made.
 func TestLiveTree(t *testing.T) {
