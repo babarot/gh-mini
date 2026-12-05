@@ -51,6 +51,10 @@ type fileView struct {
 	// set when that was its deletion
 	Change *fileChange
 	Gone   bool
+	// Missing is set on a file of a gist's clone the gist does not have,
+	// and GistURL is the file on the gist when it has it
+	Missing bool
+	GistURL string
 }
 
 // commitView is the last commit that changed a file.
@@ -67,6 +71,9 @@ type commitView struct {
 	URL string
 	// Unpushed is set when no remote branch has the commit
 	Unpushed bool
+	// Pill marks a commit not pushed to the gist, which the page of a
+	// gist's file tells
+	Pill bool
 }
 
 type viewTab struct {
@@ -203,6 +210,16 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, snap *workspa
 		if v.Commit != nil && p.Settings["avatars"] == "false" {
 			v.Commit.Avatar = ""
 		}
+		// What is not committed is not on the gist either, and says so
+		// itself, as untracked
+		v.Missing = v.Commit != nil && p.Gist.missing(rel)
+		// Not pushed is told only once what the gist has is known
+		if v.Commit != nil && (p.Gist == nil || p.Gist.State == nil) {
+			v.Commit.Pill = false
+		}
+	}
+	if p.Gist.has(rel) {
+		v.GistURL = p.Gist.URL + "#" + gistAnchor(rel)
 	}
 	plain := r.URL.Query().Get("plain") == "1"
 	if isHTML(rel) && s.opts.PreviewPort != 0 {
@@ -306,12 +323,19 @@ func (s *Server) commitView(c *workspace.Commit) *commitView {
 		Date:     c.Time.Format(dateLayout),
 		Unpushed: !c.Pushed,
 	}
+	// GitHub answers an email it does not know with a generated picture,
+	// never an error
+	avatar := "https://avatars.githubusercontent.com/u/e?s=40&email=" + url.QueryEscape(c.Email)
 	if repo := s.ws.Repo(); repo != "" {
-		// GitHub answers an email it does not know with a generated
-		// picture, never an error
-		v.Avatar = "https://avatars.githubusercontent.com/u/e?s=40&email=" + url.QueryEscape(c.Email)
+		v.Avatar = avatar
 		if c.Pushed {
 			v.URL = "https://github.com/" + repo + "/commit/" + c.SHA
+		}
+	} else if o := s.ws.Origin(); o.Gist != "" {
+		v.Avatar = avatar
+		v.Pill = !c.Pushed
+		if c.Pushed {
+			v.URL = gistURL(o) + "/" + c.SHA
 		}
 	}
 	return v
