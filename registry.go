@@ -25,9 +25,13 @@ type registry struct {
 
 	mu   sync.Mutex
 	dirs map[string]*entry
+	// stopping tells that the server serves none and is stopping: a
+	// directory opened now would be served for a moment only
+	stopping bool
 }
 
 type entry struct {
+	// srv is nil while the directory is opened again
 	srv *server.Server
 	// holds counts the gh-mini in the foreground serving it
 	holds      int
@@ -53,6 +57,9 @@ func (g *registry) Open(req instance.OpenRequest) (instance.OpenReply, func(), <
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.stopping {
+		return instance.OpenReply{}, nil, nil, errors.New("the gh-mini on this port is stopping: run gh-mini again")
+	}
 	var e *entry
 	path := req.Path
 	if req.Path != "/" && !req.Explicit {
@@ -76,6 +83,7 @@ func (g *registry) Open(req instance.OpenRequest) (instance.OpenReply, func(), <
 		// Opened again with the options asked for, which the tabs on it
 		// are told of
 		e.srv.Close()
+		e.srv = nil
 		srv, err := g.site.Open(dirOptions(root, req.Options))
 		if err != nil {
 			g.remove(root, e)
@@ -122,8 +130,11 @@ func (g *registry) closest(file string) (*entry, string) {
 func (g *registry) remove(root string, e *entry) {
 	delete(g.dirs, root)
 	close(e.done)
-	e.srv.Close()
+	if e.srv != nil {
+		e.srv.Close()
+	}
 	if len(g.dirs) == 0 {
+		g.stopping = true
 		go g.empty()
 	}
 }
