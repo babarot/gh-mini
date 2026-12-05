@@ -3,6 +3,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -15,8 +16,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -34,18 +37,22 @@ Usage:
   gh-mini --list
   gh-mini --shutdown [PORT | DIR...]
 
-With --background, it returns once serving, and keeps serving until
---shutdown stops it.
+One gh-mini serves every directory on a port, each under its own path.
+A gh-mini given a port one serves on already opens its directory there,
+and serves it until ^C. A FILE in a directory served there is opened in
+it. ^C in the gh-mini that started the server stops every directory.
+
+With --background, it returns once serving, and keeps serving the
+directory until --shutdown names it.
 
 With a FILE, the current directory is served when it holds the file,
 unless it is your home directory or /, and the file is opened.
 
-A directory a gh-mini serves already is opened there, not served again.
-
---list prints the gh-mini servers running, a port, the GitHub repository
-of its origin, if any, and a directory to a line. --shutdown stops those on the ports or serving the directories given,
-or, given none, those on the lines of --list read from stdin, so that one
-can be picked to stop:
+--list prints the directories served, a port, the GitHub repository of
+its origin, if any, and a directory to a line. --shutdown stops the
+gh-mini on the ports, or serving the directories, given, or, given none,
+the directories on the lines of --list read from stdin, so that one can
+be picked to stop:
 
   gh-mini --list | fzf | gh-mini --shutdown
 
@@ -91,6 +98,10 @@ type config struct {
 	target string
 	// stop are the ports and directories given to --shutdown.
 	stop []string
+	// explicitServer are the flags of the server given, and explicitDir
+	// tells whether one of a directory's was
+	explicitServer []string
+	explicitDir    bool
 }
 
 // usageError is a flag the flag package could not parse.
@@ -105,12 +116,12 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet("gh-mini", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.IntVar(&c.port, "p", 6419, "")
-	fs.IntVar(&c.port, "port", 6419, "port to listen on; the next free one is used when it is taken")
+	fs.IntVar(&c.port, "port", 6419, "port of the gh-mini to serve the directory, started on it when there is none; 0 starts one on a free port")
 	fs.StringVar(&c.host, "host", "localhost", "address to listen on")
 	fs.IntVar(&c.previewPort, "preview-port", 0, "port for HTML previews; 0 picks a free one")
 	fs.BoolVar(&c.noOpen, "no-open", false, "do not open the browser")
 	fs.BoolVar(&c.background, "b", false, "")
-	fs.BoolVar(&c.background, "background", false, "return once serving, and keep serving until --shutdown")
+	fs.BoolVar(&c.background, "background", false, "return once serving, and keep serving the directory until --shutdown")
 	fs.BoolVar(&c.noReload, "no-reload", false, "do not reload pages when files change")
 	fs.BoolVar(&c.noChanges, "no-changes", false, "do not read what changed since the last commit")
 	fs.StringVar(&c.theme, "theme", os.Getenv("GH_MINI_THEME"), "theme to use until one is picked in the page ($GH_MINI_THEME)")
@@ -121,8 +132,8 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&skip, "skip", ".git,node_modules,.DS_Store", "comma-separated names left out of the tree")
 	fs.StringVar(&c.themesDir, "theme-dir", c.themesDir, "directory of themes")
 	fs.BoolVar(&c.version, "version", false, "print the version")
-	fs.BoolVar(&c.list, "list", false, "print the gh-mini servers running: port, GitHub repository and directory")
-	fs.BoolVar(&c.shutdown, "shutdown", false, "stop the gh-mini servers on the ports or serving the directories given, or on the lines of --list in stdin")
+	fs.BoolVar(&c.list, "list", false, "print the directories the gh-mini running serve: port, GitHub repository and directory")
+	fs.BoolVar(&c.shutdown, "shutdown", false, "stop the gh-mini on the ports, or serving the directories, given, or the lines of --list in stdin")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, usage, c.themesDir)
 		fs.VisitAll(func(f *flag.Flag) {
@@ -150,6 +161,14 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 		return c, usageError{err}
 	}
 	c.skip = splitList(skip)
+	fs.Visit(func(f *flag.Flag) {
+		switch {
+		case slices.Contains(serverFlags, f.Name):
+			c.explicitServer = append(c.explicitServer, f.Name)
+		case slices.Contains(dirFlags, f.Name):
+			c.explicitDir = true
+		}
+	})
 	// --translations is checked as it is parsed, the environment's here
 	if err := server.CheckTranslations(c.translations); err != nil {
 		return c, fmt.Errorf("$GH_MINI_TRANSLATIONS: %w", err)
@@ -171,6 +190,11 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
+	return runCtx(context.Background(), args, stdout, stderr)
+}
+
+// runCtx runs gh-mini until ^C, or until ctx is done.
+func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	c, err := parseArgs(args, stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return nil
@@ -186,9 +210,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return list(stdout)
 	}
 	if c.shutdown {
-		stop := c.stop
+		var stop []stopTarget
+		for _, arg := range c.stop {
+			stop = append(stop, parseTarget(arg))
+		}
 		if len(stop) == 0 {
-			if stop, err = readPorts(os.Stdin); err != nil {
+			if stop, err = readTargets(os.Stdin); err != nil {
 				return err
 			}
 		}
@@ -198,26 +225,56 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// One gh-mini to a directory: one serving it already is opened, with
-	// the flags it was started with
-	if in, open := serving(root, open); in != nil {
-		url := in.URL + server.DirPrefix(in.Dir) + open
-		fmt.Fprintf(stdout, "gh-mini: already serving %s at %s\n", in.Dir, url)
-		if !c.noOpen {
-			openBrowser(url)
-		}
-		return nil
+	req := instance.OpenRequest{
+		Root: root,
+		Path: open,
+		Options: instance.DirOptions{
+			Skip:         c.skip,
+			Translations: c.translations,
+			NoChanges:    c.noChanges,
+			NoReload:     c.noReload,
+		},
+		Explicit:   c.explicitDir,
+		Background: c.background,
 	}
-	// Started again only to serve: what is wrong with the target, and a
-	// gh-mini serving it already, are told by the one started first
+	// Started again only to serve: what is wrong with the target is told
+	// by the one started first
 	ready, backgrounded := backgrounded()
+
+	// The port picks the server. Looking for one and starting one is done
+	// by one gh-mini at a time, or two typed at once would both start one;
+	// port 0 asks for a server of its own on a free port
+	unlock := func() {}
+	if c.port != 0 {
+		states, err := instance.Dir()
+		if err != nil {
+			return err
+		}
+		lock, err := instance.Lock(states, c.port)
+		if err != nil {
+			return err
+		}
+		unlock = sync.OnceFunc(lock)
+		defer unlock()
+		if in := onPort(states, c.port); in != nil {
+			return openIn(ctx, in, c, req, unlock, stdout, stderr)
+		}
+	}
 	if c.background && !backgrounded {
+		// The gh-mini started looks again once it holds the lock
+		unlock()
 		return background(args, stdout, stderr)
 	}
 
-	ln, err := listen(c.host, c.port)
+	ln, err := net.Listen("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)))
 	if err != nil {
-		return err
+		// Taken outside the lock, as by a gh-mini of a version without it
+		if states, derr := instance.Dir(); derr == nil && c.port != 0 {
+			if in := onPort(states, c.port); in != nil {
+				return openIn(ctx, in, c, req, unlock, stdout, stderr)
+			}
+		}
+		return fmt.Errorf("%w; give gh-mini another port with -p", err)
 	}
 	// HTML previews come from a second port, at an origin of the
 	// directory's own under localhost; without it they are shown as code.
@@ -236,28 +293,25 @@ func run(args []string, stdout, stderr io.Writer) error {
 		Revision:  version.Revision(),
 		Hosts:     hostNames(c.host, ln.Addr()),
 	}
-	dopts := server.DirOptions{
-		Root:         root,
-		Name:         filepath.Base(root),
-		Skip:         c.skip,
-		Translations: c.translations,
-		Reload:       !c.noReload,
-		NoChanges:    c.noChanges,
-	}
 	if pln != nil {
 		addr, _ := pln.Addr().(*net.TCPAddr)
 		sopts.PreviewPort = addr.Port
 	}
 	site := server.NewSite(sopts)
-	srv, err := site.Open(dopts)
-	if err != nil {
-		return err
-	}
-	defer srv.Close()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	dirs := newRegistry(site, cancel)
+	reply, _, _, err := dirs.Open(req)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		for _, d := range dirs.Dirs() {
+			dirs.Close(d.Dir)
+		}
+	}()
 	if pln != nil {
 		go func() {
 			if err := serve(ctx, pln, site.PreviewHandler()); err != nil {
@@ -267,11 +321,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 
 	base := "http://" + browserAddr(c.host, ln.Addr())
-	url := base + srv.Base() + open
-	fmt.Fprintf(stdout, "gh-mini: serving %s at %s\n", root, url)
+	url := base + reply.Path
+	fmt.Fprintf(stdout, "gh-mini: serving %s at %s\n", reply.Dir, url)
 	if ifaddrs, err := net.InterfaceAddrs(); err == nil {
 		for _, addr := range lanAddrs(ln.Addr(), ifaddrs) {
-			fmt.Fprintf(stdout, "gh-mini: also at http://%s%s%s\n", addr, srv.Base(), open)
+			fmt.Fprintf(stdout, "gh-mini: also at http://%s%s\n", addr, reply.Path)
 		}
 	}
 	if pln != nil {
@@ -279,17 +333,19 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 
 	handler := site.Handler()
-	// Registered for --list and --shutdown; a gh-mini that cannot be is
-	// still a gh-mini
-	if in, err := register(root, srv.Repo(), ln.Addr(), base); err != nil {
-		fmt.Fprintln(stderr, "gh-mini: not listed for --list:", err)
+	// Registered for other gh-mini to find, and for --list and --shutdown;
+	// a gh-mini that cannot be still serves its directory
+	if in, err := register(ln.Addr(), base); err != nil {
+		fmt.Fprintln(stderr, "gh-mini: not found by other gh-mini nor listed:", err)
 	} else {
 		defer in.Unregister()
 		mux := http.NewServeMux()
-		mux.Handle(instance.Path, in.Handler(cancel))
+		mux.Handle(instance.Path, in.Handler(dirs, cancel))
 		mux.Handle("/", handler)
 		handler = mux
 	}
+	// Found by the others now, which may look
+	unlock()
 
 	if !c.noOpen {
 		openBrowser(url)
@@ -297,12 +353,111 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if backgrounded {
 		ready(stdout, stderr)
 	}
-	return serve(ctx, ln, handler)
+	err = serve(ctx, ln, handler)
+	// ^C stops the server, and every directory it serves with it
+	if others := otherDirs(dirs.Dirs(), reply.Dir); len(others) > 0 && !backgrounded {
+		fmt.Fprintf(stderr, "gh-mini: stopped serving %s too\n", strings.Join(others, ", "))
+	}
+	return err
 }
 
-// register writes the file --list finds the server by. It is reached at
-// base, where the browser is sent.
-func register(root, repo string, addr net.Addr, base string) (*instance.Instance, error) {
+// otherDirs are the directories served but root.
+func otherDirs(dirs []instance.Served, root string) []string {
+	var out []string
+	for _, d := range dirs {
+		if d.Dir != root {
+			out = append(out, d.Dir)
+		}
+	}
+	return out
+}
+
+// serverFlags are the flags of the server, which a server running already
+// keeps, and dirFlags those of a directory, which open it again when given.
+var (
+	serverFlags = []string{"host", "preview-port", "theme", "theme-dir"}
+	dirFlags    = []string{"skip", "translations", "no-changes", "no-reload"}
+)
+
+// openIn opens the directory in the server running on the port, and stays
+// in the foreground until ^C, serving it until then, unless --background.
+// unlock lets others look for the server once the directory is opened.
+func openIn(ctx context.Context, in *instance.Instance, c config, req instance.OpenRequest, unlock func(), stdout, stderr io.Writer) error {
+	if in.Protocol != instance.Protocol {
+		return fmt.Errorf("the gh-mini on port %d is of another version (%s): stop it with gh-mini --shutdown %d, then run gh-mini again", in.Port, cmp.Or(in.Version, "older"), in.Port)
+	}
+	// Opened in a server listening to other machines, a directory meant
+	// for this one would be shown to them
+	if loopbackHost(c.host) && !in.Loopback {
+		return fmt.Errorf("the gh-mini on port %d listens to other machines too: serve this directory on another port with -p, or give --host to show it to them", in.Port)
+	}
+	for _, f := range c.explicitServer {
+		if f == "host" && !loopbackHost(c.host) && !in.Loopback {
+			continue
+		}
+		fmt.Fprintf(stderr, "gh-mini: --%s has no effect: the gh-mini on port %d keeps its own\n", f, in.Port)
+	}
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	o, err := in.Open(wait, req)
+	if err != nil {
+		return err
+	}
+	unlock()
+	url := in.URL + o.Path
+	fmt.Fprintf(stdout, "gh-mini: serving %s at %s, on the gh-mini on port %d\n", o.Dir, url, in.Port)
+	if !c.noOpen {
+		openBrowser(url)
+	}
+	if req.Background {
+		return nil
+	}
+	// Served until ^C, or until --shutdown takes it away or stops the
+	// server
+	sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	gone := make(chan struct{})
+	go func() {
+		o.Wait()
+		close(gone)
+	}()
+	select {
+	case <-sig.Done():
+		o.Release()
+	case <-gone:
+		fmt.Fprintf(stderr, "gh-mini: %s is no longer served\n", o.Dir)
+	}
+	return nil
+}
+
+// onPort is the gh-mini serving on port, or nil.
+func onPort(states string, port int) *instance.Instance {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	all, err := instance.List(ctx, states)
+	if err != nil {
+		return nil
+	}
+	for _, in := range all {
+		if in.Port == port {
+			return in
+		}
+	}
+	return nil
+}
+
+// loopbackHost tells whether --host is this machine only.
+func loopbackHost(host string) bool {
+	if strings.EqualFold(strings.TrimSuffix(host, "."), "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+// register writes the file other gh-mini find the server by. It is
+// reached at base, where the browser is sent.
+func register(addr net.Addr, base string) (*instance.Instance, error) {
 	dir, err := instance.Dir()
 	if err != nil {
 		return nil, err
@@ -311,153 +466,164 @@ func register(root, repo string, addr net.Addr, base string) (*instance.Instance
 	if !ok {
 		return nil, fmt.Errorf("not a TCP address: %s", addr)
 	}
-	return instance.Register(dir, tcp.Port, root, repo, base)
+	return instance.Register(dir, tcp.Port, base, version.String(), tcp.IP.IsLoopback())
 }
 
-// serving gives the gh-mini to open root and open, the URL path resolve
-// gives, at, and the path there: one serving root, or for a file, the
-// one serving the closest directory above it. It gives nil when there is
-// none or the servers cannot be told.
-func serving(root, open string) (*instance.Instance, string) {
-	dir, err := instance.Dir()
-	if err != nil {
-		return nil, ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	all, err := instance.List(ctx, dir)
-	if err != nil {
-		return nil, ""
-	}
-	if open == "/" {
-		for _, in := range all {
-			if in.Dir == root {
-				return in, open
-			}
-		}
-		return nil, ""
-	}
-	// A file is shown by any gh-mini serving a directory above it; which
-	// directory resolve took is only where one would be started
-	file := filepath.Join(root, filepath.FromSlash(open))
-	var found *instance.Instance
-	var path string
-	for _, in := range all {
-		rel, err := filepath.Rel(in.Dir, file)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			continue
-		}
-		if found == nil || len(in.Dir) > len(found.Dir) {
-			found, path = in, "/"+filepath.ToSlash(rel)
-		}
-	}
-	return found, path
-}
-
-// list prints the servers running, a port, the GitHub repository, if any,
-// and a directory to a line. The directory, of any length, comes last, so
-// that the others line up.
+// list prints the directories the servers running serve, a port, the
+// GitHub repository, if any, and a directory to a line. The directory, of
+// any length, comes last, so that the others line up.
 func list(stdout io.Writer) error {
-	dir, err := instance.Dir()
-	if err != nil {
-		return err
-	}
-	all, err := instance.List(context.Background(), dir)
-	if err != nil {
-		return err
-	}
-	for _, in := range all {
-		fmt.Fprintf(stdout, "%d\t%s\t%s\n", in.Port, in.Repo, in.Dir)
-	}
-	return nil
-}
-
-// readPorts reads the ports off lines of --list, for --shutdown given no
-// arguments. A terminal is not read: one typing ports would give them as
-// arguments.
-func readPorts(f *os.File) ([]string, error) {
-	if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-		return nil, errors.New("--shutdown needs a port or a directory, or lines of --list in stdin")
-	}
-	return portsOf(f)
-}
-
-// portsOf gives the first field of each line of r that has one, the port
-// in a line of --list.
-func portsOf(r io.Reader) ([]string, error) {
-	var out []string
-	sc := bufio.NewScanner(r)
-	for sc.Scan() {
-		if f := strings.Fields(sc.Text()); len(f) > 0 {
-			out = append(out, f[0])
-		}
-	}
-	return out, sc.Err()
-}
-
-// shutdown stops the servers on the ports or serving the directories in
-// args. A server named twice, by its port and its directory as a line of
-// --list gives them, is stopped once. An argument naming none is an error,
-// after the others are stopped.
-func shutdown(args []string, stderr io.Writer) error {
 	dir, err := instance.Dir()
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if len(args) == 0 {
-		return nil
-	}
 	all, err := instance.List(ctx, dir)
 	if err != nil {
 		return err
 	}
-	stop := map[*instance.Instance]bool{}
+	var errs []error
+	for _, in := range all {
+		dirs, err := in.Dirs(ctx)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("port %d: %w", in.Port, err))
+			continue
+		}
+		for _, d := range dirs {
+			fmt.Fprintf(stdout, "%d\t%s\t%s\n", in.Port, d.Repo, d.Dir)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// stopTarget is what --shutdown is given: a port, which stops the server
+// on it, a directory, which stops serving it, or both, as a line of --list
+// gives them, which stops serving the directory on that port only.
+type stopTarget struct {
+	port int
+	dir  string
+}
+
+func (t stopTarget) String() string {
+	switch {
+	case t.dir == "":
+		return strconv.Itoa(t.port)
+	case t.port == 0:
+		return t.dir
+	}
+	return fmt.Sprintf("%s on port %d", t.dir, t.port)
+}
+
+// parseTarget reads an argument of --shutdown, a port or a directory.
+func parseTarget(arg string) stopTarget {
+	if port, err := strconv.Atoi(arg); err == nil {
+		return stopTarget{port: port}
+	}
+	return stopTarget{dir: realPath(arg)}
+}
+
+// realPath is a directory as servers know it, its symlinks resolved.
+func realPath(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
+}
+
+// readTargets reads the lines of --list, for --shutdown given no
+// arguments. A terminal is not read: one typing ports would give them as
+// arguments.
+func readTargets(f *os.File) ([]stopTarget, error) {
+	if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+		return nil, errors.New("--shutdown needs a port or a directory, or lines of --list in stdin")
+	}
+	return targetsOf(f)
+}
+
+// targetsOf gives the port and the directory of each line of --list in r,
+// tab-separated with the directory last, so that the directory keeps its
+// spaces. A line of one word is a port or a directory.
+func targetsOf(r io.Reader) ([]stopTarget, error) {
+	var out []stopTarget
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := strings.TrimRight(sc.Text(), "\r")
+		if f := strings.SplitN(line, "\t", 3); len(f) == 3 {
+			if port, err := strconv.Atoi(f[0]); err == nil && f[2] != "" {
+				out = append(out, stopTarget{port: port, dir: f[2]})
+				continue
+			}
+		}
+		if f := strings.Fields(line); len(f) > 0 {
+			out = append(out, parseTarget(f[0]))
+		}
+	}
+	return out, sc.Err()
+}
+
+// shutdown stops the servers on the ports, and serving the directories, it
+// is given. One not found is an error, after the others are stopped.
+func shutdown(targets []stopTarget, stderr io.Writer) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	dir, err := instance.Dir()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	all, err := instance.List(ctx, dir)
+	if err != nil {
+		return err
+	}
+	stopped := map[int]bool{}
+	var errs []error
 	var missing []string
-	for _, arg := range args {
+	for _, t := range targets {
 		found := false
 		for _, in := range all {
-			if matches(in, arg) {
-				stop[in] = true
+			if t.port != 0 && in.Port != t.port {
+				continue
+			}
+			if stopped[in.Port] {
+				// Named twice, by its port and a directory of it
+				found = found || t.port != 0
+				continue
+			}
+			if t.dir == "" {
 				found = true
+				if err := in.Shutdown(ctx); err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				stopped[in.Port] = true
+				fmt.Fprintf(stderr, "gh-mini: stopped the gh-mini on port %d\n", in.Port)
+				continue
+			}
+			switch err := in.CloseDir(ctx, t.dir); {
+			case errors.Is(err, instance.ErrNotServed):
+			case err != nil:
+				found = true
+				errs = append(errs, fmt.Errorf("port %d: %w", in.Port, err))
+			default:
+				found = true
+				fmt.Fprintf(stderr, "gh-mini: stopped serving %s on port %d\n", t.dir, in.Port)
 			}
 		}
 		if !found {
-			missing = append(missing, arg)
+			missing = append(missing, t.String())
 		}
-	}
-	var errs []error
-	for _, in := range all {
-		if !stop[in] {
-			continue
-		}
-		if err := in.Shutdown(ctx); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		fmt.Fprintf(stderr, "gh-mini: stopped %d %s\n", in.Port, in.Dir)
 	}
 	if len(missing) > 0 {
 		errs = append(errs, fmt.Errorf("no gh-mini on or serving %s", strings.Join(missing, ", ")))
 	}
 	return errors.Join(errs...)
-}
-
-// matches tells whether arg names the server: its port, or the directory
-// it serves.
-func matches(in *instance.Instance, arg string) bool {
-	if port, err := strconv.Atoi(arg); err == nil {
-		return in.Port == port
-	}
-	abs, err := filepath.Abs(arg)
-	if err != nil {
-		return false
-	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = real
-	}
-	return in.Dir == abs
 }
 
 // serve serves h on ln until ctx is done, then lets the requests being
@@ -519,18 +685,6 @@ func resolve(arg string) (string, string, error) {
 	}
 	rel, _ := filepath.Rel(root, abs)
 	return root, "/" + filepath.ToSlash(rel), nil
-}
-
-func listen(host string, port int) (net.Listener, error) {
-	var last error
-	for p := port; p < port+20; p++ {
-		ln, err := net.Listen("tcp", net.JoinHostPort(host, fmt.Sprint(p)))
-		if err == nil {
-			return ln, nil
-		}
-		last = err
-	}
-	return nil, last
 }
 
 func openBrowser(url string) {

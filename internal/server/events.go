@@ -345,3 +345,10 @@ func (s *Server) notify(e workspace.Event) {
 	c := s.hub.publish(change{Dir: s.key, Gen: s.gen, Paths: e.Paths, Dirs: e.Dirs, Structure: e.Structure, Resync: e.Resync, Status: e.Status, Head: e.GitHead})
 	s.site.streams.publish(c)
 }
+
+// TellOpened tells the pages of the directory that this server serves it
+// now: those of a server of it before this one read everything again, as
+// their changes were numbered on their own.
+func (s *Server) TellOpened() {
+	s.site.streams.publish(s.hub.publish(change{Dir: s.key, Gen: s.gen, Resync: true}))
+}

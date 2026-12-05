@@ -226,3 +226,8 @@ var listTmpl = template.Must(template.ParseFS(assets, "assets/list.html"))
 func (s *Server) Base() string {
 	return s.base
 }
+
+// Root is the directory the server serves.
+func (s *Server) Root() string {
+	return s.opts.Root
+}

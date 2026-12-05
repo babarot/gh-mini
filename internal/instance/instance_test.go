@@ -25,16 +25,16 @@ func TestDir(t *testing.T) {
 	}
 }
 
-// serve registers a server in dir answering at a URL of its own, and
-// returns it with a channel closed when it is asked to shut down. The
-// server stops then, as gh-mini does.
-func serve(t *testing.T, dir, served string) (*Instance, chan struct{}) {
+// serve registers a server in dir answering at a URL of its own, with
+// ctl, and returns it with a channel closed when it is asked to shut
+// down. The server stops then, as gh-mini does.
+func serve(t *testing.T, dir string, ctl Control) (*Instance, chan struct{}) {
 	t.Helper()
 	stopped := make(chan struct{})
 	var in *Instance
 	ts := httptest.NewUnstartedServer(nil)
 	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		in.Handler(func() {
+		in.Handler(ctl, func() {
 			close(stopped)
 			go ts.Close()
 		}).ServeHTTP(w, r)
@@ -42,7 +42,7 @@ func serve(t *testing.T, dir, served string) (*Instance, chan struct{}) {
 	ts.Start()
 	t.Cleanup(ts.Close)
 	addr, _ := ts.Listener.Addr().(*net.TCPAddr)
-	in, err := Register(dir, addr.Port, served, "owner/name", ts.URL+"/")
+	in, err := Register(dir, addr.Port, ts.URL+"/", "1.2.3", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func serve(t *testing.T, dir, served string) (*Instance, chan struct{}) {
 
 func TestRegister(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "servers")
-	in, _ := serve(t, dir, "/srv")
+	in, _ := serve(t, dir, &fakeControl{})
 	info, err := os.Stat(in.file)
 	if err != nil {
 		t.Fatal(err)
@@ -70,13 +70,13 @@ func TestRegister(t *testing.T) {
 
 func TestListAndShutdown(t *testing.T) {
 	dir := t.TempDir()
-	in, stopped := serve(t, dir, "/srv")
+	in, stopped := serve(t, dir, &fakeControl{})
 
 	got, err := List(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Port != in.Port || got[0].Dir != "/srv" || got[0].Repo != "owner/name" || got[0].URL+"/" != in.URL+"/" {
+	if len(got) != 1 || got[0].Port != in.Port || got[0].URL != in.URL || got[0].Protocol != Protocol || got[0].Version != "1.2.3" || !got[0].Loopback {
 		t.Fatalf("List = %+v, want the server registered", got)
 	}
 
@@ -101,7 +101,7 @@ func TestListRemovesGone(t *testing.T) {
 	}
 	addr, _ := ln.Addr().(*net.TCPAddr)
 	ln.Close()
-	gone, err := Register(dir, addr.Port, "/gone", "", "http://"+addr.String())
+	gone, err := Register(dir, addr.Port, "http://"+addr.String(), "1.2.3", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestListWithoutDir(t *testing.T) {
 func TestHandlerNeedsToken(t *testing.T) {
 	in := &Instance{Token: "secret"}
 	called := false
-	h := in.Handler(func() { called = true })
+	h := in.Handler(&fakeControl{}, func() { called = true })
 	for _, tc := range []struct {
 		method, path, token string
 		want                int
@@ -152,6 +152,10 @@ func TestHandlerNeedsToken(t *testing.T) {
 		{"GET", "shutdown", "secret", http.StatusMethodNotAllowed},
 		{"POST", "ping", "secret", http.StatusMethodNotAllowed},
 		{"GET", "other", "secret", http.StatusNotFound},
+		{"GET", "dirs", "", http.StatusForbidden},
+		{"POST", "open", "", http.StatusForbidden},
+		{"POST", "close", "", http.StatusForbidden},
+		{"GET", "open", "secret", http.StatusMethodNotAllowed},
 		{"GET", "ping", "secret", http.StatusNoContent},
 	} {
 		r := httptest.NewRequest(tc.method, Path+tc.path, nil)

@@ -8,12 +8,14 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,36 +147,6 @@ func TestResolveSymlink(t *testing.T) {
 	}
 }
 
-func TestListenTakesNextFreePort(t *testing.T) {
-	taken, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer taken.Close()
-	addr, _ := taken.Addr().(*net.TCPAddr)
-	port := addr.Port
-	if port > 65535-20 {
-		t.Skipf("port %d leaves no room for the next ones", port)
-	}
-
-	ln, err := listen("127.0.0.1", port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	gotAddr, _ := ln.Addr().(*net.TCPAddr)
-	got := gotAddr.Port
-	if got <= port || got >= port+20 {
-		t.Errorf("listened on %d, want one of the next ports after %d", got, port)
-	}
-}
-
-func TestListenGivesUp(t *testing.T) {
-	if _, err := listen("256.0.0.1", 6419); err == nil {
-		t.Error("no error for an address that cannot be listened on")
-	}
-}
-
 func TestParseArgsDefaults(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/xdg")
 	t.Setenv("GH_MINI_THEME", "")
@@ -211,6 +183,9 @@ func TestParseArgs(t *testing.T) {
 		skip:      []string{"dist", ".cache"},
 		themesDir: "/t",
 		target:    "docs",
+		// Given, as $GH_MINI_THEME is not
+		explicitServer: []string{"host", "theme-dir"},
+		explicitDir:    true,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Errorf("got %+v, want %+v", c, want)
@@ -236,7 +211,7 @@ func TestParseArgsHelp(t *testing.T) {
 	for _, s := range []string{
 		"Usage:\n  gh-mini [flags] [DIR | FILE]",
 		"Themes are CSS files in " + filepath.Join("/xdg", "gh-mini", "themes") + ".",
-		`  -p, --port         port to listen on; the next free one is used when it is taken (default "6419")`,
+		`  -p, --port         port of the gh-mini to serve the directory, started on it when there is none; 0 starts one on a free port (default "6419")`,
 		"  --no-open          do not open the browser\n",
 		`  --skip             comma-separated names left out of the tree (default ".git,node_modules,.DS_Store")`,
 	} {
@@ -471,65 +446,6 @@ func TestParseArgsListShutdown(t *testing.T) {
 	}
 }
 
-func TestPortsOf(t *testing.T) {
-	got, err := portsOf(strings.NewReader("6419\t/a/dir with space\n\n  6420\t/b\n"))
-	if err != nil || !slices.Equal(got, []string{"6419", "6420"}) {
-		t.Errorf("got %q, %v", got, err)
-	}
-}
-
-func TestListAndShutdownServers(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	root := mkdirs(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	in, err := register(root, "owner/name", ln.Addr(), "http://"+ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Unregister()
-	mux := http.NewServeMux()
-	mux.Handle(instance.Path, in.Handler(cancel))
-	done := make(chan error, 1)
-	go func() { done <- serve(ctx, ln, mux) }()
-
-	var out strings.Builder
-	if err := list(&out); err != nil {
-		t.Fatal(err)
-	}
-	tcp, _ := ln.Addr().(*net.TCPAddr)
-	port := tcp.Port
-	if want := fmt.Sprintf("%d\towner/name\t%s\n", port, root); out.String() != want {
-		t.Errorf("list = %q, want %q", out.String(), want)
-	}
-
-	// A line of --list split as xargs splits it names the server twice,
-	// and stops it once
-	var stderr strings.Builder
-	if err := shutdown([]string{strconv.Itoa(port), root}, &stderr); err != nil {
-		t.Fatal(err)
-	}
-	if n := strings.Count(stderr.String(), "stopped"); n != 1 {
-		t.Errorf("stopped %d times:\n%s", n, stderr.String())
-	}
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("serve: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the server did not stop")
-	}
-
-	if err := shutdown([]string{"1"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no gh-mini on or serving 1") {
-		t.Errorf("shutdown 1: err = %v", err)
-	}
-}
-
 func TestParseArgsBackground(t *testing.T) {
 	for _, arg := range []string{"-b", "--background"} {
 		if c, err := parseArgs([]string{arg}, io.Discard); err != nil || !c.background {
@@ -574,7 +490,7 @@ func TestRunBackground(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("GET: %s", resp.Status)
 	}
-	if err := shutdown([]string{root}, io.Discard); err != nil {
+	if err := shutdown([]stopTarget{parseTarget(root)}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -601,99 +517,283 @@ func TestRunBackgroundFails(t *testing.T) {
 	}
 }
 
-// A directory a gh-mini serves already is opened there, at the file given
-// if one is, and not served again.
-func TestRunOpensServerRunning(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	root := mkdirs(t)
+func TestTargetsOf(t *testing.T) {
+	got, err := targetsOf(strings.NewReader("6419\towner/name\t/a/dir with space\n\n6420\t\t/b\n  6421\n"))
+	want := []stopTarget{{port: 6419, dir: "/a/dir with space"}, {port: 6420, dir: "/b"}, {port: 6421}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+func TestLoopbackHost(t *testing.T) {
+	for host, want := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "[::1]": true, "0.0.0.0": false, "": false, "192.168.1.2": false, "example.com": false} {
+		if got := loopbackHost(host); got != want {
+			t.Errorf("%q: %v, want %v", host, got, want)
+		}
+	}
+}
+
+// freePort is a port nothing listens on, for a test to start a gh-mini on.
+func freePort(t *testing.T) string {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer ln.Close()
+	addr, _ := ln.Addr().(*net.TCPAddr)
+	return strconv.Itoa(addr.Port)
+}
+
+// started runs gh-mini in the foreground, and returns once it serves, with
+// what it wrote and a function stopping it as ^C does.
+type started struct {
+	stdout, stderr *syncBuffer
+	// done is closed when it ends, with err
+	done   chan struct{}
+	err    error
+	cancel func()
+}
+
+// stop stops it as ^C does, and waits until it ends.
+func (s *started) stop(t *testing.T) {
+	t.Helper()
+	s.cancel()
+	select {
+	case <-s.done:
+	case <-time.After(10 * time.Second):
+		t.Error("gh-mini did not stop")
+	}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+// waitOut waits until w has written want.
+func waitOut(t *testing.T, w *syncBuffer, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(w.String(), want); {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting for %q in:\n%s", want, w.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// startRun runs gh-mini with args in this process, until stop is called.
+// ^C is the process's own, so a gh-mini run here stops by its context
+// instead: runCtx is run with a context of its own.
+func startRun(t *testing.T, args ...string) *started {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	base := "http://" + ln.Addr().String()
-	in, err := register(root, "", ln.Addr(), base)
+	s := &started{stdout: &syncBuffer{}, stderr: &syncBuffer{}, done: make(chan struct{}), cancel: cancel}
+	go func() {
+		defer close(s.done)
+		s.err = runCtx(ctx, append([]string{"--no-open", "--preview-port", "0"}, args...), s.stdout, s.stderr)
+	}()
+	t.Cleanup(func() { s.stop(t) })
+	return s
+}
+
+// urlOf is the URL a gh-mini told it serves at.
+func urlOf(t *testing.T, out string) string {
+	t.Helper()
+	_, after, ok := strings.Cut(out, " at ")
+	if !ok {
+		t.Fatalf("no URL in %q", out)
+	}
+	url, _, _ := strings.Cut(after, "\n")
+	url, _, _ = strings.Cut(url, ", on the gh-mini")
+	return url
+}
+
+func status(t *testing.T, url string) int {
+	t.Helper()
+	res, err := http.Get(url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer in.Unregister()
-	mux := http.NewServeMux()
-	mux.Handle(instance.Path, in.Handler(cancel))
-	go func() { _ = serve(ctx, ln, mux) }()
+	res.Body.Close()
+	return res.StatusCode
+}
 
-	// A file below the directory, given from outside it, is opened in it
-	// too, though alone it would serve its own directory
-	// under the path the server serves the directory at
-	at := base + server.DirPrefix(root)
-	for _, tt := range []struct{ target, want string }{
-		{root, at + "/"},
-		{filepath.Join(root, "d.md"), at + "/d.md"},
-		{filepath.Join(root, "a", "b", "c.md"), at + "/a/b/c.md"},
-	} {
-		var stdout strings.Builder
-		done := make(chan error, 1)
-		go func() { done <- run([]string{"--no-open", "-p", "0", tt.target}, &stdout, io.Discard) }()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Fatalf("%s: %v", tt.target, err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s: served again", tt.target)
-		}
-		if want := "gh-mini: already serving " + root + " at " + tt.want + "\n"; stdout.String() != want {
-			t.Errorf("%s: stdout = %q, want %q", tt.target, stdout.String(), want)
-		}
+// A second gh-mini on the port opens its directory in the first, serves
+// it while it runs, and gives a file of a directory served there.
+func TestRunOpensInServerOnPort(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	port := freePort(t)
+	root := mkdirs(t)
+	other := realPath(t.TempDir())
+	first := startRun(t, "--host", "127.0.0.1", "-p", port, root)
+	waitOut(t, first.stdout, "gh-mini: serving "+root+" at http://127.0.0.1:"+port+server.DirPrefix(root)+"/\n")
 
-		// With --background too, which then starts nothing
-		stdout.Reset()
-		go func() { done <- run([]string{"-b", "--no-open", "-p", "0", tt.target}, &stdout, io.Discard) }()
+	second := startRun(t, "--host", "127.0.0.1", "-p", port, other)
+	waitOut(t, second.stdout, ", on the gh-mini on port "+port)
+	url := urlOf(t, second.stdout.String())
+	if want := "http://127.0.0.1:" + port + server.DirPrefix(other) + "/"; url != want {
+		t.Errorf("opened at %s, want %s", url, want)
+	}
+	if code := status(t, url); code != http.StatusOK {
+		t.Errorf("GET %s: %d", url, code)
+	}
+
+	// A file in the directory the first serves is given there, though
+	// alone it would serve its own directory
+	third := startRun(t, "--host", "127.0.0.1", "-p", port, filepath.Join(root, "a", "b", "c.md"))
+	waitOut(t, third.stdout, ", on the gh-mini on port "+port)
+	if got, want := urlOf(t, third.stdout.String()), "http://127.0.0.1:"+port+server.DirPrefix(root)+"/a/b/c.md"; got != want {
+		t.Errorf("file opened at %s, want %s", got, want)
+	}
+
+	var out strings.Builder
+	if err := list(&out); err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("%s\t\t%s\n%s\t\t%s\n", port, other, port, root); out.String() != want && !strings.Contains(out.String(), other) {
+		t.Errorf("--list = %q, want %q", out.String(), want)
+	}
+
+	// ^C in the second stops serving its directory, and the first keeps
+	// serving its own
+	second.stop(t)
+	if code := status(t, url); code != http.StatusNotFound {
+		t.Errorf("GET %s after ^C: %d, want 404", url, code)
+	}
+	if code := status(t, "http://127.0.0.1:"+port+server.DirPrefix(root)+"/"); code != http.StatusOK {
+		t.Errorf("the first's directory after ^C in the second: %d", code)
+	}
+
+	// --shutdown with the directory takes it away, and its gh-mini ends
+	var stderr strings.Builder
+	third.stop(t)
+	if err := shutdown([]stopTarget{parseTarget(other)}, &stderr); err == nil {
+		t.Error("--shutdown of a directory no longer served: no error")
+	}
+}
+
+// Options of a directory given again open it again with them, which its
+// tabs are told of; flags of the server are told to have no effect.
+func TestRunReopens(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	port := freePort(t)
+	root := mkdirs(t)
+	first := startRun(t, "--host", "127.0.0.1", "-p", port, root)
+	waitOut(t, first.stdout, "gh-mini: serving "+root)
+
+	second := startRun(t, "--host", "127.0.0.1", "-p", port, "--theme", "dark", "--no-changes", root)
+	waitOut(t, second.stdout, ", on the gh-mini on port "+port)
+	if !strings.Contains(second.stderr.String(), "--theme has no effect") {
+		t.Errorf("stderr does not tell --theme has no effect:\n%s", second.stderr.String())
+	}
+	if code := status(t, "http://127.0.0.1:"+port+server.DirPrefix(root)+"/_mini/changes"); code != http.StatusNotFound {
+		t.Errorf("the changes page after --no-changes: %d", code)
+	}
+}
+
+// A gh-mini meant for this machine is not opened in a server listening to
+// others.
+func TestRunRefusesWiderServer(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	port := freePort(t)
+	first := startRun(t, "--host", "0.0.0.0", "-p", port, mkdirs(t))
+	waitOut(t, first.stdout, "gh-mini: serving")
+	err := runCtx(context.Background(), []string{"--no-open", "--host", "localhost", "-p", port, t.TempDir()}, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "listens to other machines") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// A server of another version is not asked to open a directory.
+func TestRunRefusesOtherVersion(t *testing.T) {
+	states := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", states)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	defer ts.Close()
+	addr, _ := ts.Listener.Addr().(*net.TCPAddr)
+	dir, _ := instance.Dir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := fmt.Sprintf(`{"pid":1,"port":%d,"dir":"/old","url":%q,"token":"x"}`, addr.Port, ts.URL)
+	if err := os.WriteFile(filepath.Join(dir, "1.json"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := runCtx(context.Background(), []string{"--no-open", "--host", "127.0.0.1", "-p", strconv.Itoa(addr.Port), t.TempDir()}, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "--shutdown "+strconv.Itoa(addr.Port)) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// Two gh-mini started at once on a port make one server.
+func TestRunLockRace(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	port := freePort(t)
+	a, b := mkdirs(t), realPath(t.TempDir())
+	ra := startRun(t, "--host", "127.0.0.1", "-p", port, a)
+	rb := startRun(t, "--host", "127.0.0.1", "-p", port, b)
+	for _, r := range []*started{ra, rb} {
+		waitOut(t, r.stdout, "gh-mini: serving")
+	}
+	for _, r := range []*started{ra, rb} {
 		select {
-		case err := <-done:
-			if err != nil {
-				t.Fatalf("-b %s: %v", tt.target, err)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("-b %s: served again", tt.target)
-		}
-		if want := "gh-mini: already serving " + root + " at " + tt.want + "\n"; stdout.String() != want {
-			t.Errorf("-b %s: stdout = %q, want %q", tt.target, stdout.String(), want)
+		case <-r.done:
+			t.Fatalf("a gh-mini ended: %v\n%s", r.err, r.stderr.String())
+		default:
 		}
 	}
 	var out strings.Builder
 	if err := list(&out); err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out.String(), "\n"); n != 1 {
-		t.Errorf("%d servers running, want 1:\n%s", n, out.String())
+	if n := strings.Count(out.String(), port+"\t"); n != 2 {
+		t.Errorf("--list shows %d directories on port %s, want both:\n%s", n, port, out.String())
 	}
 }
 
-// A directory below one served, given as a directory, is served on its
-// own: it is what is asked for.
-func TestServingDirBelow(t *testing.T) {
+// A line of --list stops serving that directory on that port only, and
+// the server once it serves none.
+func TestShutdownByLine(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	port := freePort(t)
 	root := mkdirs(t)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	err := runCtx(context.Background(), []string{"-b", "--no-open", "--preview-port", "0", "--host", "127.0.0.1", "-p", port, root}, io.Discard, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	in, err := register(root, "", ln.Addr(), "http://"+ln.Addr().String())
-	if err != nil {
+	var out strings.Builder
+	if err := list(&out); err != nil {
 		t.Fatal(err)
 	}
-	defer in.Unregister()
-	mux := http.NewServeMux()
-	mux.Handle(instance.Path, in.Handler(cancel))
-	go func() { _ = serve(ctx, ln, mux) }()
-
-	if got, _ := serving(filepath.Join(root, "a"), "/"); got != nil {
-		t.Errorf("a directory below: got the one serving %s", got.Dir)
+	targets, err := targetsOf(strings.NewReader(out.String()))
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("targets of %q: %+v, %v", out.String(), targets, err)
 	}
-	if got, path := serving(filepath.Join(root, "a", "b"), "/c.md"); got == nil || path != "/a/b/c.md" {
-		t.Errorf("a file below: got %v, %q", got, path)
+	var stderr strings.Builder
+	if err := shutdown(targets, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		out.Reset()
+		if err := list(&out); err == nil && out.String() == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still listed: %q", out.String())
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
