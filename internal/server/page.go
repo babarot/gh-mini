@@ -134,7 +134,7 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 	p.Changes = newChangesView(p.status, etag)
 	p.SettingAttrs = settingAttrs(p.Settings)
 	p.SidebarHidden = cookie(r, sidebarCookie) == "hidden"
-	p.SettingSections = s.settingSections(p.Settings)
+	p.SettingSections = s.settingSections(r, p.Settings)
 	if rel != "." {
 		p.Title = rel + " · " + full
 		parts := strings.Split(rel, "/")

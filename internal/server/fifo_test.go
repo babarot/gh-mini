@@ -29,7 +29,7 @@ func TestHandlerNamedPipe(t *testing.T) {
 	}
 	t.Cleanup(func() { srv.Close() })
 	h := srv.Handler()
-	token := withCookie("gh-mini-preview-7000", srv.previewToken)
+	token := withToken(srv)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

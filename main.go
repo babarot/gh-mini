@@ -219,9 +219,11 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// HTML previews come from a second port, another origin; without it
-	// they are shown as code
-	pln, err := net.Listen("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.previewPort)))
+	// HTML previews come from a second port, at an origin of the
+	// directory's own under localhost; without it they are shown as code.
+	// It listens on this machine whatever --host says, as the browser
+	// takes a name under localhost for this machine
+	pln, err := net.Listen("tcp", net.JoinHostPort("localhost", strconv.Itoa(c.previewPort)))
 	if err != nil {
 		fmt.Fprintln(stderr, "gh-mini: HTML previews are off:", err)
 		pln = nil

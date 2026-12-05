@@ -12,20 +12,37 @@ import (
 // as Host, so the server answers only names it is known by: localhost, an
 // IP address, which no one can rebind, and the names in ServerOptions.Hosts.
 
-// knownHost tells whether a request's Host is one the server is known by.
-func (s *Server) knownHost(r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.Host)
+// hostname is the name in a request's Host, without the port, in lower
+// case and without a final dot.
+func hostname(hostport string) string {
+	host, _, err := net.SplitHostPort(hostport)
 	if err != nil {
-		host = r.Host
+		host = hostport
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	return strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+}
+
+// loopback tells whether a Host names this machine only: localhost, a name
+// under it, or a loopback address.
+func loopback(hostport string) bool {
+	host := hostname(hostport)
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// knownHost tells whether a request's Host is one the server is known by.
+func (site *Site) knownHost(r *http.Request) bool {
+	host := hostname(r.Host)
 	switch {
 	case host == "localhost", strings.HasSuffix(host, ".localhost"):
 		return true
 	case net.ParseIP(host) != nil:
 		return true
 	}
-	for _, h := range s.site.opts.Hosts {
+	for _, h := range site.opts.Hosts {
 		if strings.EqualFold(strings.TrimSuffix(h, "."), host) {
 			return true
 		}
@@ -34,9 +51,9 @@ func (s *Server) knownHost(r *http.Request) bool {
 }
 
 // checkHost refuses requests by a name the server is not known by.
-func (s *Server) checkHost(h http.Handler) http.Handler {
+func (site *Site) checkHost(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.knownHost(r) {
+		if !site.knownHost(r) {
 			http.Error(w, "gh-mini: unknown host "+r.Host+"; open it at localhost or by an IP address", http.StatusForbidden)
 			return
 		}

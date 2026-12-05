@@ -19,7 +19,7 @@ The settings live in one cookie that every gh-mini on localhost shares, whatever
 
 A flag may give a setting's default, as `--theme` does for Theme. It is only the value a viewer sees before picking one; what the viewer picks wins, on every gh-mini. A flag that does this says so in its usage, such as "until one is picked".
 
-A flag may turn off what a setting is for. HTML preview does nothing when gh-mini has no port for previews, Language switch does nothing with `--translations off`, and Changes does nothing with `--no-changes`. Such a setting stays in the dialog, so that a viewer who knows it from another gh-mini finds it, but it is shown off and disabled, with why. Give it an `Unavailable` in settingDefs that returns the reason.
+A flag may turn off what a setting is for. HTML preview does nothing when gh-mini has no port for previews or the page is opened from another machine, Language switch does nothing with `--translations off`, and Changes does nothing with `--no-changes`. Such a setting stays in the dialog, so that a viewer who knows it from another gh-mini finds it, but it is shown off and disabled, with why. Give it an `Unavailable` in settingDefs that returns the reason.
 
 The dialog never offers a choice the world does not have, and a flag never overrides a pick the viewer made.
 

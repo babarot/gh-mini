@@ -61,6 +61,6 @@ func TestHandlerBase(t *testing.T) {
 	}
 
 	// The preview is served from the root of an origin of its own
-	get(t, h, "/site/index.html", withSettings(`{"htmlPreview":true}`), sameOrigin).expect(t, http.StatusOK,
-		`src="http://localhost:7000/site/index.html"`)
+	get(t, h, "/site/index.html", withSettings(`{"htmlPreview":true}`), from("/~/repo/site/")).expect(t, http.StatusOK,
+		`src="http://`+srv.previewID+`.localhost:7000/site/index.html?`)
 }

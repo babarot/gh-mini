@@ -4,6 +4,7 @@
 package server
 
 import (
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/babarot/gh-mini/internal/markdown"
@@ -71,11 +73,17 @@ type Site struct {
 	gh string
 	// streams are the browsers' event streams
 	streams streams
+	// previewKey signs the tokens of HTML previews, and previews are the
+	// directories the preview port serves, by their previewID
+	previewKey []byte
+	previewMu  sync.Mutex
+	previews   map[string]*Server
 }
 
 // NewSite makes the part of a server its directories share.
 func NewSite(opts ServerOptions) *Site {
-	site := &Site{opts: opts, static: newStaticFiles(), boot: newPreviewToken()}
+	site := &Site{opts: opts, static: newStaticFiles(), boot: newPreviewToken(), previewKey: make([]byte, 32), previews: map[string]*Server{}}
+	_, _ = rand.Read(site.previewKey)
 	site.gh, _ = exec.LookPath("gh")
 	// A default theme that does not exist would leave pages unstyled
 	// with nothing to say why
@@ -96,8 +104,8 @@ type Server struct {
 	tmpl    *template.Template
 	hub     *hub
 	renders *renderCache
-	// previewToken is the value of the preview cookie
-	previewToken string
+	// previewID names the directory's previews, under localhost
+	previewID string
 	// translations are the layouts of DirOptions.Translations, none when
 	// they are off
 	translations translationLayouts
@@ -159,6 +167,7 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 
 		translations: translations,
 	}
+	s.previewID = previewID(s.key)
 	s.tmpl, err = template.New("page.html").Funcs(template.FuncMap{
 		"href":    s.href,
 		"dirHref": s.dirHref,
@@ -169,9 +178,6 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 		ws.Close()
 		return nil, err
 	}
-	if site.opts.PreviewPort != 0 {
-		s.previewToken = newPreviewToken()
-	}
 	if opts.Reload {
 		s.watcher, err = workspace.Watch(ws, site.opts.ThemesDir, s.notify)
 		if err != nil {
@@ -179,6 +185,7 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 			return nil, err
 		}
 	}
+	site.openPreview(s)
 	return s, nil
 }
 
@@ -190,6 +197,7 @@ func (s *Server) Repo() string {
 }
 
 func (s *Server) Close() error {
+	s.site.closePreview(s)
 	if s.watcher != nil {
 		s.watcher.Close()
 	}
@@ -211,7 +219,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/_mini/events", s.site.serveEvents)
 	mux.HandleFunc("/_mini/api/changes", s.serveChanges)
 	mux.HandleFunc("/", s.servePath)
-	return s.checkHost(mux)
+	return s.site.checkHost(mux)
 }
 
 // serveTree serves the tree as JSON. The browser asks again on every page,
