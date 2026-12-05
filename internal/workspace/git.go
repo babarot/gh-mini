@@ -67,7 +67,14 @@ var gitHubRemote = regexp.MustCompile(`(?:^|[@/.])github\.com[:/]+([^/:]+)/([^/]
 // one; the scp-like form puts the owner after the colon.
 var gitHubPort = regexp.MustCompile(`github\.com:\d+/`)
 
+// gistHost is the host of gists, which is not a repository: a gist's URL
+// with its owner, gist.github.com/owner/id, has the shape of one.
+var gistHost = regexp.MustCompile(`(?:^|[@/])gist\.github\.com[:/]`)
+
 func parseGitHubRepo(url string) string {
+	if gistHost.MatchString(url) {
+		return ""
+	}
 	if strings.Contains(url, "://") {
 		url = gitHubPort.ReplaceAllString(url, "github.com/")
 	}
