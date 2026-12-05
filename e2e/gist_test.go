@@ -68,8 +68,8 @@ func TestGistDetails(t *testing.T) {
 	ctx := tab(t)
 	open(t, ctx, a.URL("/"))
 	waitFor(t, ctx, `document.querySelector("[data-gist-desc]")?.textContent === "Shell helpers"`)
-	waitFor(t, ctx, `document.querySelector(".repo .owner")?.textContent === "mika" && !document.querySelector(".repo .owner").hidden`)
-	waitFor(t, ctx, `!document.querySelector("[data-gist-secret]").hidden`)
+	waitFor(t, ctx, `document.querySelector(".repo .owner")?.textContent === "mika" && (`+shown+`)(".repo .owner")`)
+	waitFor(t, ctx, `(`+shown+`)("[data-gist-secret]")`)
 	waitFor(t, ctx, `document.querySelector("[data-gist-open]").href === "https://gist.github.com/mika/0123abcd"`)
 }
 
@@ -79,8 +79,8 @@ func TestGistDetailsEmpty(t *testing.T) {
 	a := newGistApp(t)
 	ctx := tab(t)
 	open(t, ctx, a.URL("/"))
-	waitFor(t, ctx, `document.querySelector("[data-gist-desc]") === null && !document.querySelector(".repo .owner").hidden`)
-	if !eval[bool](t, ctx, `document.querySelector("[data-gist-secret]").hidden`) {
+	waitFor(t, ctx, `document.querySelector("[data-gist-desc]") === null && (`+shown+`)(".repo .owner")`)
+	if eval[bool](t, ctx, `(`+shown+`)("[data-gist-secret]")`) {
 		t.Error("a public gist is marked secret")
 	}
 }
@@ -92,7 +92,10 @@ func TestGistDetailsNone(t *testing.T) {
 	ctx := tab(t)
 	open(t, ctx, a.URL("/"))
 	waitFor(t, ctx, `document.querySelector("[data-gist-desc]") === null`)
-	if !eval[bool](t, ctx, `document.querySelector(".repo .owner").hidden && document.querySelector("[data-gist-secret]").hidden`) {
+	if eval[bool](t, ctx, `(`+shown+`)(".repo .owner") || (`+shown+`)(".repo .sep") || (`+shown+`)("[data-gist-secret]")`) {
 		t.Error("an owner or a secret mark shows")
 	}
 }
+
+// shown tells whether what a selector finds takes room on the page.
+const shown = `(s) => { const e = document.querySelector(s); return e !== null && getComputedStyle(e).display !== "none"; }`

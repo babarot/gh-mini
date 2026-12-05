@@ -154,6 +154,7 @@ button.branch:has(+ .branch-panel:popover-open) { color: var(--fgColor-default);
   border-left: 1px solid var(--borderColor-default);
 }
 .branch .ab[hidden] { display: none; }
+.branch[hidden], .repo [hidden] { display: none; }
 .branch .behind { color: var(--fgColor-attention); font-weight: 600; }
 .branch .caret { flex: none; }
 .branch-panel {
