@@ -40,6 +40,8 @@ With --background, it returns once serving, and keeps serving until
 With a FILE, the current directory is served when it holds the file,
 unless it is your home directory or /, and the file is opened.
 
+A directory a gh-mini serves already is opened there, not served again.
+
 --list prints the gh-mini servers running, a port, the GitHub repository
 of its origin, if any, and a directory to a line. --shutdown stops those on the ports or serving the directories given,
 or, given none, those on the lines of --list read from stdin, so that one
@@ -201,6 +203,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// One gh-mini to a directory: one serving it already is opened, with
+	// the flags it was started with
+	if in, open := serving(root, open); in != nil {
+		url := in.URL + open
+		fmt.Fprintf(stdout, "gh-mini: already serving %s at %s\n", in.Dir, url)
+		if !c.noOpen {
+			openBrowser(url)
+		}
+		return nil
+	}
 
 	ln, err := listen(c.host, c.port)
 	if err != nil {
@@ -295,6 +307,46 @@ func register(root, repo string, addr net.Addr, base string) (*instance.Instance
 		return nil, fmt.Errorf("not a TCP address: %s", addr)
 	}
 	return instance.Register(dir, tcp.Port, root, repo, base)
+}
+
+// serving gives the gh-mini to open root and open, the URL path resolve
+// gives, at, and the path there: one serving root, or for a file, the
+// one serving the closest directory above it. It gives nil when there is
+// none or the servers cannot be told.
+func serving(root, open string) (*instance.Instance, string) {
+	dir, err := instance.Dir()
+	if err != nil {
+		return nil, ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	all, err := instance.List(ctx, dir)
+	if err != nil {
+		return nil, ""
+	}
+	if open == "/" {
+		for _, in := range all {
+			if in.Dir == root {
+				return in, open
+			}
+		}
+		return nil, ""
+	}
+	// A file is shown by any gh-mini serving a directory above it; which
+	// directory resolve took is only where one would be started
+	file := filepath.Join(root, filepath.FromSlash(open))
+	var found *instance.Instance
+	var path string
+	for _, in := range all {
+		rel, err := filepath.Rel(in.Dir, file)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if found == nil || len(in.Dir) > len(found.Dir) {
+			found, path = in, "/"+filepath.ToSlash(rel)
+		}
+	}
+	return found, path
 }
 
 // list prints the servers running, a port, the GitHub repository, if any,

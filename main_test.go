@@ -590,3 +590,83 @@ func TestRunBackgroundFails(t *testing.T) {
 		t.Errorf("stderr does not tell why:\n%s", stderr.String())
 	}
 }
+
+// A directory a gh-mini serves already is opened there, at the file given
+// if one is, and not served again.
+func TestRunOpensServerRunning(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := mkdirs(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	base := "http://" + ln.Addr().String()
+	in, err := register(root, "", ln.Addr(), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Unregister()
+	mux := http.NewServeMux()
+	mux.Handle(instance.Path, in.Handler(cancel))
+	go func() { _ = serve(ctx, ln, mux) }()
+
+	// A file below the directory, given from outside it, is opened in it
+	// too, though alone it would serve its own directory
+	for _, tt := range []struct{ target, want string }{
+		{root, base + "/"},
+		{filepath.Join(root, "d.md"), base + "/d.md"},
+		{filepath.Join(root, "a", "b", "c.md"), base + "/a/b/c.md"},
+	} {
+		var stdout strings.Builder
+		done := make(chan error, 1)
+		go func() { done <- run([]string{"--no-open", "-p", "0", tt.target}, &stdout, io.Discard) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%s: %v", tt.target, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: served again", tt.target)
+		}
+		if want := "gh-mini: already serving " + root + " at " + tt.want + "\n"; stdout.String() != want {
+			t.Errorf("%s: stdout = %q, want %q", tt.target, stdout.String(), want)
+		}
+	}
+	var out strings.Builder
+	if err := list(&out); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out.String(), "\n"); n != 1 {
+		t.Errorf("%d servers running, want 1:\n%s", n, out.String())
+	}
+}
+
+// A directory below one served, given as a directory, is served on its
+// own: it is what is asked for.
+func TestServingDirBelow(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := mkdirs(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	in, err := register(root, "", ln.Addr(), "http://"+ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Unregister()
+	mux := http.NewServeMux()
+	mux.Handle(instance.Path, in.Handler(cancel))
+	go func() { _ = serve(ctx, ln, mux) }()
+
+	if got, _ := serving(filepath.Join(root, "a"), "/"); got != nil {
+		t.Errorf("a directory below: got the one serving %s", got.Dir)
+	}
+	if got, path := serving(filepath.Join(root, "a", "b"), "/c.md"); got == nil || path != "/a/b/c.md" {
+		t.Errorf("a file below: got %v, %q", got, path)
+	}
+}
