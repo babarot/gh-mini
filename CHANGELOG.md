@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.5.0](https://github.com/babarot/gh-mini/compare/v0.4.0...v0.5.0) - 2026-12-05
+### New Features
+- Read whether the origin is a gist, and what the gist holds by @babarot in https://github.com/babarot/gh-mini/pull/40
+- Show a gist's clone as the gist by @babarot in https://github.com/babarot/gh-mini/pull/41
+### Bug fixes
+- Do not read a gist's origin as a repository on GitHub by @babarot in https://github.com/babarot/gh-mini/pull/39
+### Improvements
+- Open the gh-mini serving a directory instead of serving it again by @babarot in https://github.com/babarot/gh-mini/pull/37
+
 ## [v0.4.0](https://github.com/babarot/gh-mini/compare/v0.3.0...v0.4.0) - 2026-12-05
 ### New Features
 - Add --background to return once serving by @babarot in https://github.com/babarot/gh-mini/pull/36
