@@ -58,6 +58,7 @@ nix profile install github:babarot/nur-packages#gh-mini
 | `-p`, `--port` | `6419` | Port; the next free one is used when it is taken |
 | `--host` | `localhost` | Address to listen on |
 | `--no-open` | | Do not open the browser |
+| `-b`, `--background` | | Return once serving, and keep serving until `--shutdown` |
 | `--no-reload` | | Do not reload pages when files change |
 | `--no-changes` | | Do not read what changed since the last commit |
 | `--theme` | `$GH_MINI_THEME` | Theme until one is picked in the settings |

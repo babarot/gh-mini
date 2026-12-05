@@ -21,6 +21,16 @@ import (
 	"github.com/babarot/gh-mini/internal/version"
 )
 
+// A gh-mini started by --background is this test binary run again: it
+// serves as gh-mini does.
+func TestMain(m *testing.M) {
+	if _, ok := os.LookupEnv(backgroundEnv); ok {
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
 func TestSplitList(t *testing.T) {
 	for s, want := range map[string][]string{
 		"":                            nil,
@@ -225,17 +235,22 @@ func TestParseArgsHelp(t *testing.T) {
 	for _, s := range []string{
 		"Usage:\n  gh-mini [flags] [DIR | FILE]",
 		"Themes are CSS files in " + filepath.Join("/xdg", "gh-mini", "themes") + ".",
-		`  -p, --port     port to listen on; the next free one is used when it is taken (default "6419")`,
-		"  --no-open      do not open the browser\n",
-		`  --skip         comma-separated names left out of the tree (default ".git,node_modules,.DS_Store")`,
+		`  -p, --port         port to listen on; the next free one is used when it is taken (default "6419")`,
+		"  --no-open          do not open the browser\n",
+		`  --skip             comma-separated names left out of the tree (default ".git,node_modules,.DS_Store")`,
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("usage does not contain %q:\n%s", s, out)
 		}
 	}
-	// -p is listed only as part of --port
-	if strings.Contains(out, "  --p ") {
-		t.Errorf("usage lists --p on its own:\n%s", out)
+	// -p and -b are listed only as part of --port and --background
+	for _, s := range []string{"  --p ", "  --b "} {
+		if strings.Contains(out, s) {
+			t.Errorf("usage lists %q on its own:\n%s", s, out)
+		}
+	}
+	if !strings.Contains(out, "  -b, --background   return once serving") {
+		t.Errorf("usage does not list -b, --background:\n%s", out)
 	}
 }
 
@@ -511,5 +526,67 @@ func TestListAndShutdownServers(t *testing.T) {
 
 	if err := shutdown([]string{"1"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no gh-mini on or serving 1") {
 		t.Errorf("shutdown 1: err = %v", err)
+	}
+}
+
+func TestParseArgsBackground(t *testing.T) {
+	for _, arg := range []string{"-b", "--background"} {
+		if c, err := parseArgs([]string{arg}, io.Discard); err != nil || !c.background {
+			t.Errorf("%s: got %+v, %v", arg, c, err)
+		}
+	}
+}
+
+// --background returns once the gh-mini it starts serves, which keeps
+// serving until --shutdown stops it.
+func TestRunBackground(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := mkdirs(t)
+	var stdout, stderr strings.Builder
+	done := make(chan error, 1)
+	go func() {
+		done <- run([]string{"-b", "--no-open", "--host", "127.0.0.1", "-p", "0", "--preview-port", "0", root}, &stdout, &stderr)
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v\n%s", err, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("--background did not return")
+	}
+	if !strings.Contains(stdout.String(), "gh-mini: serving "+root+" at http://127.0.0.1:") {
+		t.Errorf("stdout does not tell where it serves:\n%s", stdout.String())
+	}
+	var out strings.Builder
+	if err := list(&out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\t"+root+"\n") {
+		t.Fatalf("--list does not show it:\n%s", out.String())
+	}
+	resp, err := http.Get(strings.TrimSpace(strings.SplitN(strings.SplitN(stdout.String(), " at ", 2)[1], "\n", 2)[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET: %s", resp.Status)
+	}
+	if err := shutdown([]string{root}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A gh-mini that cannot start tells why, and --background exits with its
+// status.
+func TestRunBackgroundFails(t *testing.T) {
+	var stderr strings.Builder
+	err := run([]string{"-b", "--no-open", filepath.Join(t.TempDir(), "nope")}, io.Discard, &stderr)
+	if code, ok := errors.AsType[exitCode](err); !ok || code != 1 {
+		t.Errorf("err = %v, want exit status 1", err)
+	}
+	if !strings.Contains(stderr.String(), "no such file or directory") {
+		t.Errorf("stderr does not tell why:\n%s", stderr.String())
 	}
 }
