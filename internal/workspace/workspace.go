@@ -54,9 +54,9 @@ const (
 
 // Workspace is one directory being served.
 type Workspace struct {
-	opts Options
-	root *os.Root
-	repo string
+	opts   Options
+	root   *os.Root
+	origin Origin
 	// git is set in a git repository, where prefix is where the root is
 	// in it, such as "docs/"
 	git    bool
@@ -75,6 +75,7 @@ type Workspace struct {
 	watched  atomic.Bool
 	commits  commitCache
 	branches branchCache
+	gists    gistCache
 }
 
 // Snapshot is the state of a workspace at one time. It is never modified,
@@ -115,7 +116,14 @@ func Open(opts Options) (*Workspace, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &Workspace{opts: opts, root: root, repo: gitHubRepo(opts.Root)}
+	w := &Workspace{opts: opts, root: root, origin: gitOrigin(opts.Root)}
+	// A gist's files are all at its top, so only the top of its clone is
+	// shown as the gist: below it is nothing the gist can hold
+	if w.origin.Gist != "" {
+		if prefix, ok := gitPrefix(opts.Root); !ok || prefix != "" {
+			w.origin = Origin{}
+		}
+	}
 	if !opts.NoStatus {
 		w.prefix, w.git = gitPrefix(opts.Root)
 	}
@@ -141,7 +149,14 @@ func (w *Workspace) Root() string {
 // Repo is the GitHub repository of the origin remote, read when the
 // workspace was opened.
 func (w *Workspace) Repo() string {
-	return w.repo
+	return w.origin.Repo
+}
+
+// Origin is what the origin remote is on GitHub, read when the workspace
+// was opened. Its Gist is set only when the root is the top of the
+// gist's clone.
+func (w *Workspace) Origin() Origin {
+	return w.origin
 }
 
 // Skipped tells whether a file or directory name is left out of the tree.
@@ -187,7 +202,7 @@ func (w *Workspace) Snapshot() *Snapshot {
 		return prev
 	}
 	bits := w.dirty.Swap(0)
-	next := &Snapshot{Repo: w.repo}
+	next := &Snapshot{Repo: w.origin.Repo}
 	if prev != nil {
 		*next = *prev
 	}

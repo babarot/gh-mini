@@ -76,17 +76,47 @@ func TestParseGitHubRepo(t *testing.T) {
 	}
 }
 
-func TestGitHubRepo(t *testing.T) {
-	dir := newRepo(t, "")
-	if got := gitHubRepo(dir); got != "" {
-		t.Errorf("no origin: got %q, want none", got)
+func TestParseOrigin(t *testing.T) {
+	for url, want := range map[string]Origin{
+		"https://gist.github.com/0123abcd.git":            {Gist: "0123abcd"},
+		"https://gist.github.com/0123abcd":                {Gist: "0123abcd"},
+		"https://gist.github.com/0123abcd/":               {Gist: "0123abcd"},
+		"https://gist.github.com/owner/0123abcd.git":      {Gist: "0123abcd", GistOwner: "owner"},
+		"https://user@gist.github.com/owner/0123abcd.git": {Gist: "0123abcd", GistOwner: "owner"},
+		"git@gist.github.com:0123abcd.git":                {Gist: "0123abcd"},
+		"ssh://git@gist.github.com/0123abcd.git":          {Gist: "0123abcd"},
+		"https://github.com/owner/name.git":               {Repo: "owner/name"},
+		"ssh://git@ssh.github.com:443/owner/name.git":     {Repo: "owner/name"},
+		// A gist on GitHub Enterprise, and hosts that only end alike
+		"https://github.company.com/gist/0123abcd.git": {},
+		"https://notgist.github.com/0123abcd.git":      {},
+		"https://gist.github.com.example/0123abcd.git": {},
+		// Not a gist's ID
+		"https://gist.github.com/owner/name.git": {},
+		"https://gist.github.com/":               {},
+		"":                                       {},
+	} {
+		if got := parseOrigin(url); got != want {
+			t.Errorf("parseOrigin(%q) = %+v, want %+v", url, got, want)
+		}
 	}
-	if got := gitHubRepo(t.TempDir()); got != "" {
-		t.Errorf("not a repository: got %q, want none", got)
+}
+
+func TestGitOrigin(t *testing.T) {
+	dir := newRepo(t, "")
+	if got := gitOrigin(dir); got != (Origin{}) {
+		t.Errorf("no origin: got %+v, want none", got)
+	}
+	if got := gitOrigin(t.TempDir()); got != (Origin{}) {
+		t.Errorf("not a repository: got %+v, want none", got)
 	}
 	git(t, dir, "remote", "add", "origin", "git@github.com:owner/name.git")
-	if got := gitHubRepo(dir); got != "owner/name" {
-		t.Errorf("got %q, want owner/name", got)
+	if got := gitOrigin(dir); got != (Origin{Repo: "owner/name"}) {
+		t.Errorf("got %+v, want owner/name", got)
+	}
+	git(t, dir, "remote", "set-url", "origin", "https://gist.github.com/0123abcd.git")
+	if got := gitOrigin(dir); got != (Origin{Gist: "0123abcd"}) {
+		t.Errorf("got %+v, want the gist", got)
 	}
 }
 

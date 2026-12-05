@@ -48,12 +48,35 @@ func gitOutput(dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func gitHubRepo(dir string) string {
+// Origin is what the origin remote is on GitHub: a repository, a gist, or
+// neither, when both are empty.
+type Origin struct {
+	// Repo is "owner/name" for a repository on GitHub.
+	Repo string
+	// Gist is the ID of a gist, and GistOwner its owner when the URL
+	// names one, as gist.github.com/owner/id does.
+	Gist      string
+	GistOwner string
+}
+
+// gitOrigin reads what the origin remote is.
+func gitOrigin(dir string) Origin {
 	out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
 	if err != nil {
-		return ""
+		return Origin{}
 	}
-	return parseGitHubRepo(strings.TrimSpace(string(out)))
+	return parseOrigin(strings.TrimSpace(string(out)))
+}
+
+// gistRemote finds the owner, if any, and the ID in a gist's URL, over
+// HTTPS or SSH.
+var gistRemote = regexp.MustCompile(`(?:^|[@/])gist\.github\.com[:/]+(?:([^/:]+)/)?([0-9a-fA-F]+?)(?:\.git)?/?$`)
+
+func parseOrigin(url string) Origin {
+	if m := gistRemote.FindStringSubmatch(url); m != nil {
+		return Origin{Gist: m[2], GistOwner: m[1]}
+	}
+	return Origin{Repo: parseGitHubRepo(url)}
 }
 
 // parseGitHubRepo returns "owner/name" from a GitHub remote URL, HTTPS or
