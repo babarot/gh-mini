@@ -26,10 +26,11 @@ events.addEventListener("boot", (e) => {
 // A tab says "close" when it is left, and "open" when it comes back from
 // the back/forward cache. Once it is passed the stream again it is told
 // so, and asks for what it missed before: told any sooner, it could miss
-// a change that came in between
+// a change that came in between. It is told too whether the stream is
+// open already, in which case it gets no boot ID until it is opened again
 const attach = (port) => {
   ports.add(port);
-  port.postMessage(JSON.stringify({ attached: true }));
+  port.postMessage(JSON.stringify({ attached: true, open: events.readyState === EventSource.OPEN }));
 };
 onconnect = (e) => {
   const port = e.ports[0];

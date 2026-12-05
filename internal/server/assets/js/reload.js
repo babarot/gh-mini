@@ -122,15 +122,18 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
   // or while the stream was lost, was told to no one: the page reads the
   // theme again when it has the stream back, though not the first time
   let attached = false;
-  const onAttached = () => {
+  let booted = false;
+  // open tells that the stream was open already, its boot ID told before
+  // the page came
+  const onAttached = (open) => {
     if (attached) onTheme();
     attached = true;
+    if (open) booted = true;
     catchUp();
   };
   // Every stream starts by telling the server's boot ID. Another server,
   // perhaps with other code, means reading it all again; the same one, a
   // stream opened again, may have missed changes meanwhile
-  let booted = false;
   const onBoot = (boot) => {
     if (boot !== page.boot) reload();
     else {
@@ -182,7 +185,7 @@ function subscribe(onChange, onTheme, onBoot, onAttached) {
     const c = JSON.parse(e.data);
     // The worker may have its stream open already, and tells no boot ID
     // to a tab that comes later, but that it is passed the stream
-    if (c.attached) onAttached();
+    if (c.attached) onAttached(c.open);
     else if (c.boot !== undefined) onBoot(c.boot);
     else if (c.event === "theme") onTheme();
     else onChange(c);
