@@ -1130,7 +1130,7 @@ func TestHandlerEncodings(t *testing.T) {
 func TestHandlerRawRevalidate(t *testing.T) {
 	srv, root := newPreviewServer(t)
 	h := srv.Handler()
-	token := withCookie("gh-mini-preview-7000", srv.previewToken)
+	token := withToken(srv)
 	name := filepath.Join(root, "site", "index.html")
 	mod := time.Now().Truncate(time.Second)
 	for _, tt := range []struct {

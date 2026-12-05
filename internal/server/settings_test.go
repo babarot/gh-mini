@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -112,7 +113,7 @@ func TestSettingSections(t *testing.T) {
 		{Key: "c", Section: "Look and Feel", Control: "toggle", Default: none},
 	}
 	var got []string
-	for _, sec := range (&Server{}).settingSections(map[string]string{}) {
+	for _, sec := range (&Server{}).settingSections(httptest.NewRequest(http.MethodGet, "/", nil), map[string]string{}) {
 		keys := ""
 		for _, s := range sec.Settings {
 			keys += s.Key

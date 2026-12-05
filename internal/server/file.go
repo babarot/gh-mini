@@ -95,6 +95,10 @@ func (s *Server) servePath(w http.ResponseWriter, r *http.Request) {
 	snap := s.ws.Snapshot()
 	info, err := s.ws.FS().Stat(rel)
 	switch {
+	case scriptDest(r):
+		// Every directory a server serves shares its origin: a file run
+		// as a script of a page could read the files of all of them
+		http.NotFound(w, r)
 	case err != nil && errors.Is(err, fs.ErrNotExist) && !wantsRaw(r):
 		// Deleted since the last commit, or not found
 		s.serveDeleted(w, r, snap, rel)
@@ -222,19 +226,12 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, snap *workspa
 		v.GistURL = p.Gist.URL + "#" + gistAnchor(rel)
 	}
 	plain := r.URL.Query().Get("plain") == "1"
-	if isHTML(rel) && s.site.opts.PreviewPort != 0 {
+	if isHTML(rel) && s.previews(r) {
 		preview := s.htmlPreview(r, p.Settings)
 		v.Views = []viewTab{{Label: "Preview", Href: "?preview=1", Current: preview}, {Label: "Code", Href: "?plain=1", Current: !preview}}
 		if preview && !diffView(r, p, snap, rel) {
 			p.Kind = "html"
-			v.PreviewURL = s.previewURL(r, rel)
-			http.SetCookie(w, &http.Cookie{
-				Name:     s.previewCookie(),
-				Value:    s.previewToken,
-				Path:     "/",
-				HttpOnly: true,
-				SameSite: http.SameSiteStrictMode,
-			})
+			v.PreviewURL = s.previewURL(rel)
 			s.render(w, p)
 			return
 		}
@@ -368,6 +365,17 @@ func wantsRaw(r *http.Request) bool {
 	}
 	dest := r.Header.Get("Sec-Fetch-Dest")
 	return dest != "" && dest != "document" && dest != "iframe"
+}
+
+// scriptDest tells a request for a script or a worker, which a file of the
+// directory never is on gh-mini's origin: its HTML preview loads its
+// scripts from an origin of its own.
+func scriptDest(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Dest") {
+	case "script", "worker", "sharedworker", "serviceworker", "audioworklet", "paintworklet":
+		return true
+	}
+	return false
 }
 
 func isHTML(name string) bool {

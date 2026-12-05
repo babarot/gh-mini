@@ -8,7 +8,7 @@ import (
 func TestUnknownHost(t *testing.T) {
 	srv, _ := newPreviewServer(t)
 	srv.site.opts.Hosts = []string{"box.local"}
-	token := withCookie("gh-mini-preview-7000", srv.previewToken)
+	token := withToken(srv)
 	for host, known := range map[string]bool{
 		"localhost":           true,
 		"localhost:6419":      true,
@@ -29,16 +29,21 @@ func TestUnknownHost(t *testing.T) {
 			want = http.StatusOK
 		}
 		setHost := func(r *http.Request) { r.Host = host }
+		// The preview port knows a directory by its name only
+		preview := want
+		if known {
+			preview = http.StatusNotFound
+		}
 		for _, tt := range []struct {
-			name string
-			code int
+			name       string
+			code, want int
 		}{
-			{"tree", get(t, srv.Handler(), "/_mini/api/tree", setHost).code},
-			{"raw", get(t, srv.Handler(), "/README.md?raw", setHost).code},
-			{"preview", previewGet(t, srv, http.MethodGet, "/site/index.html", token, setHost).code},
+			{"tree", get(t, srv.Handler(), "/_mini/api/tree", setHost).code, want},
+			{"raw", get(t, srv.Handler(), "/README.md?raw", setHost).code, want},
+			{"preview", previewGet(t, srv, http.MethodGet, "/site/index.html", token, setHost).code, preview},
 		} {
-			if tt.code != want {
-				t.Errorf("%s with Host %q: status = %d, want %d", tt.name, host, tt.code, want)
+			if tt.code != tt.want {
+				t.Errorf("%s with Host %q: status = %d, want %d", tt.name, host, tt.code, tt.want)
 			}
 		}
 	}

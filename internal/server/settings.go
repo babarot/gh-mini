@@ -48,10 +48,11 @@ type setting struct {
 	Default func(s *Server) string
 	// Attr sets the value as <html data-<key>> on every page.
 	Attr bool
-	// Unavailable tells why the setting does nothing on this server, as
-	// when the command line turned off what it is for; nil or "" when it
-	// works. The dialog shows it off, and the reason.
-	Unavailable func(s *Server) string
+	// Unavailable tells why the setting does nothing on this server, or
+	// for this request, as when the command line turned off what it is
+	// for; nil or "" when it works. The dialog shows it off, and the
+	// reason.
+	Unavailable func(s *Server, r *http.Request) string
 	// Parent is the key of a toggle this setting tells more of: it does
 	// nothing, and the dialog shows it disabled, while that is off.
 	Parent string
@@ -108,9 +109,12 @@ var settingDefs = []setting{
 		Description: "Open HTML files rendered, with their scripts, rather than as code",
 		Control:     "toggle",
 		Default:     func(*Server) string { return "false" },
-		Unavailable: func(s *Server) string {
-			if s.site.opts.PreviewPort == 0 {
+		Unavailable: func(s *Server, r *http.Request) string {
+			switch {
+			case s.site.opts.PreviewPort == 0:
 				return "HTML previews are off: gh-mini could not listen on a port for them"
+			case !loopback(r.Host):
+				return "HTML previews show only on this machine, at localhost"
 			}
 			return ""
 		},
@@ -122,7 +126,7 @@ var settingDefs = []setting{
 		Description: "Switch between a Markdown file and its translations, and show a README in the language picked last. --translations tells how translations are named",
 		Control:     "toggle",
 		Default:     func(*Server) string { return "true" },
-		Unavailable: func(s *Server) string {
+		Unavailable: func(s *Server, _ *http.Request) string {
 			if s.translations == nil {
 				return "Translations are off: gh-mini was started with --translations off"
 			}
@@ -145,7 +149,7 @@ var settingDefs = []setting{
 		Description: "Show what changed since the last commit: the count in the top bar, the marks in the tree and the listings, the Diff view of a file and the Changes page",
 		Control:     "toggle",
 		Default:     func(*Server) string { return "true" },
-		Unavailable: func(s *Server) string {
+		Unavailable: func(s *Server, _ *http.Request) string {
 			if s.opts.NoChanges {
 				return "Changes are off: gh-mini was started with --no-changes"
 			}
@@ -345,7 +349,7 @@ type settingSection struct {
 // defaultSection is the section of a setting that names none.
 const defaultSection = "General"
 
-func (s *Server) settingSections(values map[string]string) []settingSection {
+func (s *Server) settingSections(r *http.Request, values map[string]string) []settingSection {
 	var out []settingSection
 	index := map[string]int{}
 	// off are the toggles that do nothing, for the settings under them
@@ -356,7 +360,7 @@ func (s *Server) settingSections(values map[string]string) []settingSection {
 			v.Options = d.Choices(s)
 		}
 		if d.Unavailable != nil {
-			if v.Reason = d.Unavailable(s); v.Reason != "" && d.Control == "toggle" {
+			if v.Reason = d.Unavailable(s, r); v.Reason != "" && d.Control == "toggle" {
 				// What it is for is off, whatever the viewer picked
 				v.Value = "false"
 			}
