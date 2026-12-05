@@ -172,7 +172,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, ": connected\n\n")
 	// Sent on every connection, so that a browser that lost the stream
 	// learns whether the server it reached is the one it had
-	fmt.Fprintf(w, "event: boot\ndata: %s\n\n", s.boot)
+	fmt.Fprintf(w, "event: boot\ndata: %s\n\n", s.site.boot)
 	flusher.Flush()
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
@@ -210,7 +210,7 @@ func (s *Server) serveChanges(w http.ResponseWriter, r *http.Request) {
 	c := change{Resync: true, Seq: s.hub.current()}
 	// The numbers of another server, started before this one, are not
 	// this one's
-	if q.Get("boot") == s.boot {
+	if q.Get("boot") == s.site.boot {
 		c = s.hub.since(seq)
 	}
 	_ = json.NewEncoder(w).Encode(c)

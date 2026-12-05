@@ -227,25 +227,26 @@ func run(args []string, stdout, stderr io.Writer) error {
 		pln = nil
 	}
 
-	opts := server.Options{
-		Root:      root,
-		Name:      filepath.Base(root),
-		Skip:      c.skip,
+	sopts := server.ServerOptions{
 		Theme:     c.theme,
 		ThemesDir: c.themesDir,
-
+		Version:   version.String(),
+		Revision:  version.Revision(),
+		Hosts:     hostNames(c.host, ln.Addr()),
+	}
+	dopts := server.DirOptions{
+		Root:         root,
+		Name:         filepath.Base(root),
+		Skip:         c.skip,
 		Translations: c.translations,
 		Reload:       !c.noReload,
 		NoChanges:    c.noChanges,
-		Version:      version.String(),
-		Revision:     version.Revision(),
-		Hosts:        hostNames(c.host, ln.Addr()),
 	}
 	if pln != nil {
 		addr, _ := pln.Addr().(*net.TCPAddr)
-		opts.PreviewPort = addr.Port
+		sopts.PreviewPort = addr.Port
 	}
-	srv, err := server.New(opts)
+	srv, err := server.New(sopts, dopts)
 	if err != nil {
 		return err
 	}
@@ -271,7 +272,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if pln != nil {
-		fmt.Fprintf(stdout, "gh-mini: HTML previews on port %d\n", opts.PreviewPort)
+		fmt.Fprintf(stdout, "gh-mini: HTML previews on port %d\n", sopts.PreviewPort)
 	}
 
 	handler := srv.Handler()

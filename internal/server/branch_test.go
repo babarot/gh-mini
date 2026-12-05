@@ -16,13 +16,13 @@ func commitAll(t *testing.T, root, msg string) {
 
 // newBranchServer serves the test repository with origin's main at its
 // commit, as a clone has it.
-func newBranchServer(t *testing.T, opts Options) (root string, srv *Server) {
+func newBranchServer(t *testing.T, sopts ServerOptions, opts DirOptions) (root string, srv *Server) {
 	t.Helper()
 	root, themes := newTestRepo(t)
 	git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	git(t, root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	opts.Root, opts.Name, opts.Skip, opts.ThemesDir = root, "repo", []string{".git"}, themes
-	srv, err := New(opts)
+	opts.Root, opts.Name, opts.Skip, sopts.ThemesDir = root, "repo", []string{".git"}, themes
+	srv, err := New(sopts, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func newBranchServer(t *testing.T, opts Options) (root string, srv *Server) {
 // On a branch other than the base, the branch in the top bar opens a panel
 // and tells how far it is ahead of the base, and the tab's title names it.
 func TestHandlerBranch(t *testing.T) {
-	root, srv := newBranchServer(t, Options{})
+	root, srv := newBranchServer(t, ServerOptions{}, DirOptions{})
 	h := srv.Handler()
 	branch := func() map[string]any {
 		t.Helper()
@@ -54,7 +54,7 @@ func TestHandlerBranch(t *testing.T) {
 	writeFile(t, filepath.Join(root, "new.md"), []byte("# New\n"))
 	commitAll(t, root, "new")
 	// Without a watcher, the branch's name is read again only after a while
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git"}})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestHandlerBranch(t *testing.T) {
 		t.Errorf("on feature: %v", b)
 	}
 
-	_, off := newBranchServer(t, Options{NoChanges: true})
+	_, off := newBranchServer(t, ServerOptions{}, DirOptions{NoChanges: true})
 	get(t, off.Handler(), "/").expect(t, 200, `<span class="branch" title="Current branch: main">`, "<title>example/repo</title>")
 }
 
@@ -88,13 +88,13 @@ func TestHandlerEventsHead(t *testing.T) {
 // the Changes page shows it, with the commits since, or what changed since
 // the last commit.
 func TestHandlerChangesSinceBase(t *testing.T) {
-	root, _ := newBranchServer(t, Options{})
+	root, _ := newBranchServer(t, ServerOptions{}, DirOptions{})
 	git(t, root, "checkout", "-q", "-b", "feature")
 	writeFile(t, filepath.Join(root, "docs", "guide.md"), []byte("# Guide\n\n## Install\n\nCommitted.\n"))
 	commitAll(t, root, "Explain the install")
 	writeFile(t, filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() { println() }\n"))
 	// With reload on, for the status a page is rendered with
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git"}, Reload: true})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}, Reload: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestHandlerChangesSinceBase(t *testing.T) {
 	// On the base, as before
 	git(t, root, "checkout", "-q", "main.go")
 	git(t, root, "checkout", "-q", "main")
-	srv, err = New(Options{Root: root, Name: "repo", Skip: []string{".git"}})
+	srv, err = New(ServerOptions{}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestHandlerChangesSinceBase(t *testing.T) {
 // Behind the base, the count is in another color, and untracked files left
 // out are left out of the changes since the base too.
 func TestHandlerBranchBehind(t *testing.T) {
-	root, _ := newBranchServer(t, Options{})
+	root, _ := newBranchServer(t, ServerOptions{}, DirOptions{})
 	git(t, root, "checkout", "-q", "-b", "feature")
 	git(t, root, "checkout", "-q", "main")
 	writeFile(t, filepath.Join(root, "main.md"), []byte("# Main\n"))
@@ -145,7 +145,7 @@ func TestHandlerBranchBehind(t *testing.T) {
 	git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	git(t, root, "checkout", "-q", "feature")
 	writeFile(t, filepath.Join(root, "untracked.md"), []byte("# U\n"))
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git"}})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}})
 	if err != nil {
 		t.Fatal(err)
 	}

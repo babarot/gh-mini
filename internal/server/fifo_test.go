@@ -23,7 +23,7 @@ func TestHandlerNamedPipe(t *testing.T) {
 			t.Skip(err)
 		}
 	}
-	srv, err := New(Options{Root: root, Name: "repo", PreviewPort: testPreviewPort})
+	srv, err := New(ServerOptions{PreviewPort: testPreviewPort}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}

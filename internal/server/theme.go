@@ -26,12 +26,12 @@ func builtinThemes() []string {
 }
 
 // themes lists the built-in themes and the viewer's own.
-func (s *Server) themes() []string {
+func (site *Site) themes() []string {
 	list := builtinThemes()
-	if s.opts.ThemesDir == "" {
+	if site.opts.ThemesDir == "" {
 		return list
 	}
-	matches, _ := filepath.Glob(filepath.Join(s.opts.ThemesDir, "*.css"))
+	matches, _ := filepath.Glob(filepath.Join(site.opts.ThemesDir, "*.css"))
 	sort.Strings(matches)
 	for _, m := range matches {
 		name := strings.TrimSuffix(filepath.Base(m), ".css")
@@ -45,15 +45,15 @@ func (s *Server) themes() []string {
 // serveTheme serves a theme's CSS, read on every request so that editing a
 // theme shows on the next reload. The viewer's own theme wins over a
 // built-in one of the same name.
-func (s *Server) serveTheme(w http.ResponseWriter, r *http.Request) {
+func (site *Site) serveTheme(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	name := strings.TrimSuffix(path.Base(r.URL.Path), ".css")
 	if strings.ContainsAny(name, `/\`) {
 		return
 	}
-	if s.opts.ThemesDir != "" {
-		if b, err := os.ReadFile(filepath.Join(s.opts.ThemesDir, name+".css")); err == nil {
+	if site.opts.ThemesDir != "" {
+		if b, err := os.ReadFile(filepath.Join(site.opts.ThemesDir, name+".css")); err == nil {
 			_, _ = w.Write(b)
 			return
 		}

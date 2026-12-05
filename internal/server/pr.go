@@ -96,14 +96,14 @@ func ghPullRequest(gh, dir, branch string) *pullRequest {
 func (s *Server) servePR(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	b := s.ws.Branch()
-	if s.gh == "" || s.ws.Repo() == "" || b == nil || b.OnBase || b.Detached || b.Upstream == "" {
+	if s.site.gh == "" || s.ws.Repo() == "" || b == nil || b.OnBase || b.Detached || b.Upstream == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	// The branch as named on the remote, which may name it otherwise
 	_, branch, _ := strings.Cut(b.Upstream, "/")
 	pr := s.prs.get(branch+"\x00"+b.Head(), func() *pullRequest {
-		return ghPullRequest(s.gh, s.ws.Root(), branch)
+		return ghPullRequest(s.site.gh, s.ws.Root(), branch)
 	})
 	if pr == nil {
 		w.WriteHeader(http.StatusNoContent)

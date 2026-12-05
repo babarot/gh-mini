@@ -31,11 +31,11 @@ func newPreviewToken() string {
 // previewCookie is named after the port, so that instances on one host
 // keep their own.
 func (s *Server) previewCookie() string {
-	return "gh-mini-preview-" + strconv.Itoa(s.opts.PreviewPort)
+	return "gh-mini-preview-" + strconv.Itoa(s.site.opts.PreviewPort)
 }
 
 // PreviewHandler serves the files under the root as they are, to browsers
-// holding the preview cookie, for the server on Options.PreviewPort.
+// holding the preview cookie, for the server on ServerOptions.PreviewPort.
 func (s *Server) PreviewHandler() http.Handler {
 	return s.checkHost(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -118,5 +118,5 @@ func (s *Server) previewOrigin(r *http.Request) string {
 	if err != nil {
 		host = r.Host
 	}
-	return "http://" + net.JoinHostPort(host, strconv.Itoa(s.opts.PreviewPort))
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(s.site.opts.PreviewPort))
 }

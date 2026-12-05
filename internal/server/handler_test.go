@@ -108,11 +108,12 @@ func newTestRepo(t *testing.T) (root, themes string) {
 func newTestServer(t *testing.T) http.Handler {
 	t.Helper()
 	root, themes := newTestRepo(t)
-	srv, err := New(Options{
-		Root:      root,
-		Name:      "repo",
-		Skip:      []string{".git", "node_modules", ".DS_Store"},
+	srv, err := New(ServerOptions{
 		ThemesDir: themes,
+	}, DirOptions{
+		Root: root,
+		Name: "repo",
+		Skip: []string{".git", "node_modules", ".DS_Store"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +221,7 @@ func TestHandlerLanguageSwitchOff(t *testing.T) {
 // With --translations off there are no translations, whatever the viewer
 // picked, and the setting says why it does nothing.
 func TestHandlerTranslationsOff(t *testing.T) {
-	srv := newServerFor(t, Options{Translations: "off"})
+	srv := newServerFor(t, ServerOptions{}, DirOptions{Translations: "off"})
 	h := srv.Handler()
 	r := get(t, h, "/", withSettings(`{"languageSwitch":true}`), withCookie("gh-mini-lang", "ja"))
 	r.expect(t, http.StatusOK, `<h1 id="repo">Repo</h1>`,
@@ -235,7 +236,7 @@ func TestHandlerTranslationsLayout(t *testing.T) {
 	root, _ := newTestRepo(t)
 	writeFile(t, filepath.Join(root, "ja", "README.md"), []byte("# 日本語\n\n![](pic.png) [guide](guide.md) [top](#top)\n"))
 	writeFile(t, filepath.Join(root, "docs", "guide_fr.md"), []byte("# Guide en français\n"))
-	srv, err := New(Options{Root: root, Name: "repo", Translations: "dir, {name}_{lang}.md"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo", Translations: "dir, {name}_{lang}.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +255,7 @@ func TestHandlerTranslationsLayout(t *testing.T) {
 	// The layouts are the command line's; the viewer does not pick them
 	get(t, h, "/?lang=ja", withSettings(`{"translations":"suffix"}`)).expect(t, http.StatusOK, `>日本語</h1>`)
 
-	if _, err := New(Options{Root: root, Name: "repo", Translations: "{name}"}); err == nil {
+	if _, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo", Translations: "{name}"}); err == nil {
 		t.Error("New with a layout without {lang} is no error")
 	}
 }
@@ -305,7 +306,7 @@ func TestHandlerLastCommit(t *testing.T) {
 func TestHandlerLastCommitPushed(t *testing.T) {
 	root, _ := newTestRepo(t)
 	git(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func TestHandlerLastCommitPushed(t *testing.T) {
 	// Pushed elsewhere than GitHub: nothing to link to or to ask for a
 	// picture
 	git(t, root, "remote", "set-url", "origin", "https://gitlab.com/example/repo.git")
-	other, err := New(Options{Root: root, Name: "repo"})
+	other, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestHandlerLastCommitPushed(t *testing.T) {
 // repository keep theirs apart.
 func TestHandlerRepoName(t *testing.T) {
 	root, _ := newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "worktree-a"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "worktree-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +342,7 @@ func TestHandlerRepoName(t *testing.T) {
 		`<a class="owner" href="https://github.com/example">example</a>`, `<a href="/">repo</a>`)
 
 	git(t, root, "remote", "remove", "origin")
-	other, err := New(Options{Root: root, Name: "worktree-a"})
+	other, err := New(ServerOptions{}, DirOptions{Root: root, Name: "worktree-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +375,7 @@ func TestHandlerTooLarge(t *testing.T) {
 	root, _ := newTestRepo(t)
 	big := bytes.Repeat([]byte("# x\n"), maxRender/4+1)
 	writeFile(t, filepath.Join(root, "big.md"), big)
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +396,7 @@ func TestHandlerTooLargeToHighlight(t *testing.T) {
 	line := []byte("func f() {}\n")
 	writeFile(t, filepath.Join(root, "big.go"), bytes.Repeat(line, maxHighlight/len(line)+1))
 	writeFile(t, filepath.Join(root, "small.go"), line)
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +500,7 @@ func TestHandlerThemes(t *testing.T) {
 func TestHandlerThemeOverridesBuiltin(t *testing.T) {
 	root, themes := newTestRepo(t)
 	writeFile(t, filepath.Join(themes, "nord.css"), []byte(":root { --mine: 1; }\n"))
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git"}, ThemesDir: themes})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +545,7 @@ func events(t *testing.T, url string) <-chan change {
 func newReloadServer(t *testing.T) (root, themes, url string) {
 	t.Helper()
 	root, themes = newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git"}, ThemesDir: themes, Reload: true})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}, Reload: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -701,7 +702,7 @@ func TestHandlerStatus(t *testing.T) {
 	writeFile(t, filepath.Join(root, "README.md"), []byte("# Repo\n\nChanged.\n"))
 	writeFile(t, filepath.Join(root, "docs", "new.md"), []byte("# New\n"))
 	writeFile(t, filepath.Join(root, "node_modules", "y.js"), []byte("y\n"))
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}, ThemesDir: themes})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -737,7 +738,7 @@ func TestHandlerDirStatus(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "docs", "math.md")); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}, ThemesDir: themes})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -771,7 +772,7 @@ func TestHandlerChangesPage(t *testing.T) {
 	git(t, root, "add", "docs/guide.md")
 	writeFile(t, filepath.Join(root, "docs", "new.md"), []byte("# New\n<b>"))
 	writeFile(t, filepath.Join(root, "bin.dat"), []byte("a\x00c"))
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}, ThemesDir: themes})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -812,7 +813,7 @@ func TestHandlerFileDiff(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "docs", "math.md")); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}, ThemesDir: themes})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git", "node_modules"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -843,7 +844,7 @@ func TestHandlerChangesPageNotRepository(t *testing.T) {
 	isolateGit(t)
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "a.md"), []byte("# A\n"))
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -856,7 +857,7 @@ func TestHandlerChangesPageNotRepository(t *testing.T) {
 
 func TestHandlerTreeETag(t *testing.T) {
 	root, themes := newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "repo", Skip: []string{".git"}, ThemesDir: themes, Reload: true})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo", Skip: []string{".git"}, Reload: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -892,7 +893,7 @@ func TestHandlerTreeETag(t *testing.T) {
 // A changed file is rendered again, though its page was cached.
 func TestHandlerRenderAfterChange(t *testing.T) {
 	root, _ := newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -922,7 +923,7 @@ func TestHandlerRawSandbox(t *testing.T) {
 	} {
 		writeFile(t, filepath.Join(root, name), []byte(body))
 	}
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -956,7 +957,7 @@ func TestHandlerRawSandbox(t *testing.T) {
 func TestHeadingIDsApartFromPage(t *testing.T) {
 	root, _ := newTestRepo(t)
 	writeFile(t, filepath.Join(root, "ids.md"), []byte("# Settings\n\n## TOC\n\n## Tree\n\n## Theme\n\n[go](#settings)\n"))
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -977,7 +978,7 @@ func TestHandlerBOM(t *testing.T) {
 	root, _ := newTestRepo(t)
 	writeFile(t, filepath.Join(root, "bom.md"), []byte("\xef\xbb\xbf# BOM\n"))
 	writeFile(t, filepath.Join(root, "bom.txt"), []byte("\xef\xbb\xbfline\n"))
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1044,7 +1045,7 @@ func TestNoLanguageForExtensions(t *testing.T) {
 	root, _ := newTestRepo(t)
 	writeFile(t, filepath.Join(root, "api.md"), []byte("# API\n"))
 	writeFile(t, filepath.Join(root, "api.go.md"), []byte("# API in Go\n"))
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1067,7 +1068,7 @@ func TestHandlerPermissionDenied(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, p), 0o755) })
 	}
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1084,7 +1085,7 @@ func TestPlainReadme(t *testing.T) {
 	writeFile(t, filepath.Join(root, "plain", "README"), []byte("Plain <text>\n"))
 	writeFile(t, filepath.Join(root, "both", "README.txt"), []byte("not this\n"))
 	writeFile(t, filepath.Join(root, "both", "README.md"), []byte("# This\n"))
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1102,7 +1103,7 @@ func TestHandlerEncodings(t *testing.T) {
 	writeFile(t, filepath.Join(root, "utf16.txt"), []byte{0xff, 0xfe, 'h', 0, 0xe9, 0, 'l', 0, 'l', 0, 'o', 0, '\n', 0})
 	// "日本" in Shift_JIS
 	writeFile(t, filepath.Join(root, "sjis.txt"), []byte{0x93, 0xfa, 0x96, 0x7b, '\n'})
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}

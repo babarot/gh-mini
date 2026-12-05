@@ -9,12 +9,12 @@ func TestAboutDialog(t *testing.T) {
 	root, themes := newTestRepo(t)
 	for _, tt := range []struct {
 		name         string
-		opts         Options
+		opts         ServerOptions
 		want, reject []string
 	}{
 		{
 			name: "revision",
-			opts: Options{Version: "1.2.3 (abc1234)", Revision: "abc1234def"},
+			opts: ServerOptions{Version: "1.2.3 (abc1234)", Revision: "abc1234def"},
 			want: []string{
 				`<dialog class="settings about" id="mini.about"`,
 				`<a href="https://github.com/babarot/gh-mini/commit/abc1234def" target="_blank" rel="noopener">1.2.3 (abc1234)</a>`,
@@ -25,14 +25,14 @@ func TestAboutDialog(t *testing.T) {
 		},
 		{
 			name:   "no revision",
-			opts:   Options{Version: "1.2.3"},
+			opts:   ServerOptions{Version: "1.2.3"},
 			want:   []string{`<dd>1.2.3</dd>`},
 			reject: []string{`/commit/`},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.opts.Root, tt.opts.Name, tt.opts.ThemesDir = root, "repo", themes
-			srv, err := New(tt.opts)
+			tt.opts.ThemesDir = themes
+			srv, err := New(tt.opts, DirOptions{Root: root, Name: "repo"})
 			if err != nil {
 				t.Fatal(err)
 			}

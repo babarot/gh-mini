@@ -50,7 +50,7 @@ func TestSettingsFromCookie(t *testing.T) {
 
 func TestSettingsDefaultThemeFromOptions(t *testing.T) {
 	root, themes := newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "repo", ThemesDir: themes, Theme: "sepia"})
+	srv, err := New(ServerOptions{ThemesDir: themes, Theme: "sepia"}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestSettingsDialog(t *testing.T) {
 // A default theme that does not exist falls back to the built-in one.
 func TestSettingsMissingDefaultTheme(t *testing.T) {
 	root, themes := newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "repo", ThemesDir: themes, Theme: "nope"})
+	srv, err := New(ServerOptions{ThemesDir: themes, Theme: "nope"}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestSettingsLayoutAttrs(t *testing.T) {
 func TestHideIgnoredDirs(t *testing.T) {
 	root, themes := newTestRepo(t)
 	writeFile(t, filepath.Join(root, "local-only", "sub", "x.md"), []byte("# X\n"))
-	srv, err := New(Options{Root: root, Name: "repo", ThemesDir: themes})
+	srv, err := New(ServerOptions{ThemesDir: themes}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestHideIgnoredDirs(t *testing.T) {
 
 // changedRepo serves a repository with a file modified, one untracked,
 // one deleted and one changed in its whitespace alone.
-func changedRepo(t *testing.T, opts Options) http.Handler {
+func changedRepo(t *testing.T, sopts ServerOptions, opts DirOptions) http.Handler {
 	t.Helper()
 	root, themes := newTestRepo(t)
 	writeFile(t, filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() { println() }\n"))
@@ -172,9 +172,9 @@ func changedRepo(t *testing.T, opts Options) http.Handler {
 	if err := os.Remove(filepath.Join(root, "docs", "math.md")); err != nil {
 		t.Fatal(err)
 	}
-	opts.Root, opts.Name, opts.ThemesDir = root, "repo", themes
+	opts.Root, opts.Name, sopts.ThemesDir = root, "repo", themes
 	opts.Skip = []string{".git", "node_modules"}
-	srv, err := New(opts)
+	srv, err := New(sopts, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func changedRepo(t *testing.T, opts Options) http.Handler {
 
 // With Changes off, nothing tells what changed.
 func TestSettingChangesOff(t *testing.T) {
-	h := changedRepo(t, Options{})
+	h := changedRepo(t, ServerOptions{}, DirOptions{})
 	off := withSettings(`{"changes":false}`)
 	r := get(t, h, "/", off)
 	r.reject(t, `id="mini.changes"`, "mini.changed-only", "status-badge")
@@ -201,7 +201,7 @@ func TestSettingChangesOff(t *testing.T) {
 
 // --no-changes reads nothing from git, and the setting says why it is off.
 func TestNoChangesFlag(t *testing.T) {
-	h := changedRepo(t, Options{NoChanges: true})
+	h := changedRepo(t, ServerOptions{}, DirOptions{NoChanges: true})
 	r := get(t, h, "/")
 	r.reject(t, `id="mini.changes"`)
 	r.expect(t, http.StatusOK, "gh-mini was started with --no-changes", `class="setting child disabled" data-parent="changes"`)
@@ -209,7 +209,7 @@ func TestNoChangesFlag(t *testing.T) {
 }
 
 func TestSettingUntracked(t *testing.T) {
-	h := changedRepo(t, Options{})
+	h := changedRepo(t, ServerOptions{}, DirOptions{})
 	off := withSettings(`{"untracked":false}`)
 	r := get(t, h, "/_mini/api/status", off)
 	r.reject(t, "docs/new.md")
@@ -222,13 +222,13 @@ func TestSettingUntracked(t *testing.T) {
 }
 
 func TestSettingIgnoreWhitespace(t *testing.T) {
-	h := changedRepo(t, Options{})
+	h := changedRepo(t, ServerOptions{}, DirOptions{})
 	get(t, h, "/docs/guide.md?diff=1").expect(t, http.StatusOK, `class="text add"`)
 	get(t, h, "/docs/guide.md?diff=1", withSettings(`{"ignoreWhitespace":true}`)).expect(t, http.StatusOK, "Only whitespace changed.")
 }
 
 func TestSettingOpenChanged(t *testing.T) {
-	h := changedRepo(t, Options{})
+	h := changedRepo(t, ServerOptions{}, DirOptions{})
 	diff := withSettings(`{"openChanged":"diff"}`)
 	r := get(t, h, "/main.go", diff)
 	r.expect(t, http.StatusOK, `data-kind="diff"`, `href="?diff=0">Code`)

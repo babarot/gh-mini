@@ -7,7 +7,7 @@ import (
 
 func TestUnknownHost(t *testing.T) {
 	srv, _ := newPreviewServer(t)
-	srv.opts.Hosts = []string{"box.local"}
+	srv.site.opts.Hosts = []string{"box.local"}
 	token := withCookie("gh-mini-preview-7000", srv.previewToken)
 	for host, known := range map[string]bool{
 		"localhost":           true,

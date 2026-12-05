@@ -33,5 +33,5 @@ A setting may tell more of a toggle above it, as Ignore whitespace does of Chang
 
 ## Adding one
 
-- A flag: parseArgs in [main.go](../../main.go), passed to the server in `server.Options`, and a row in the README's Flags table.
+- A flag: parseArgs in [main.go](../../main.go), passed to the server in `server.ServerOptions` or `server.DirOptions`, and a row in the README's Flags table.
 - A setting: an entry in settingDefs in [settings.go](../../internal/server/settings.go); the comment at the top of that file tells how its value reaches the page. Add a row to the table in [Settings](../guides/settings.md) too.

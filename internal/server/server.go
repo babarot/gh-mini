@@ -22,29 +22,15 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// Options configures a Server.
-type Options struct {
-	// Root is the absolute path of the directory to serve.
-	Root string
-	// Name is shown as the repository name.
-	Name string
-	// Skip lists file and directory names left out of the tree.
-	Skip []string
+// ServerOptions configure what every directory a server serves shares.
+type ServerOptions struct {
 	// Theme is the theme used until the viewer picks another.
 	Theme string
 	// ThemesDir holds the viewer's own themes, one CSS file each.
 	ThemesDir string
-	// Reload makes pages reload when the files they show change.
-	Reload bool
-	// NoChanges keeps gh-mini from reading what changed since the last
-	// commit, and from showing it.
-	NoChanges bool
 	// PreviewPort is the port PreviewHandler is served on, on the same
 	// host; zero turns HTML previews off.
 	PreviewPort int
-	// Translations are the layouts translations are named by, as
-	// --translations takes them; empty for the default.
-	Translations string
 	// Version and Revision are shown in the About dialog; Revision is the
 	// full hash of the commit built from, or empty.
 	Version  string
@@ -54,35 +40,79 @@ type Options struct {
 	Hosts []string
 }
 
-// Server serves one directory.
-type Server struct {
-	opts    Options
-	ws      *workspace.Workspace
-	watcher *workspace.Watcher
-	md      *markdown.Renderer
-	tmpl    *template.Template
-	hub     *hub
-	static  *staticFiles
-	renders *renderCache
-	// previewToken is the value of the preview cookie
-	previewToken string
-	// translations are the layouts of Options.Translations, none when
-	// they are off
-	translations translationLayouts
-	// serving is the root as the About dialog shows it
-	serving string
+// DirOptions configure one directory a server serves.
+type DirOptions struct {
+	// Root is the absolute path of the directory to serve.
+	Root string
+	// Name is shown as the repository name.
+	Name string
+	// Skip lists file and directory names left out of the tree.
+	Skip []string
+	// Translations are the layouts translations are named by, as
+	// --translations takes them; empty for the default.
+	Translations string
+	// Reload makes pages reload when the files they show change.
+	Reload bool
+	// NoChanges keeps gh-mini from reading what changed since the last
+	// commit, and from showing it.
+	NoChanges bool
+}
+
+// Site holds what the directories a server serves share: its options, its
+// own files, and what tells this process from the one before it.
+type Site struct {
+	opts   ServerOptions
+	static *staticFiles
 	// boot tells this process from the one before it: a page from an
 	// earlier run reloads when the event stream gives another one
 	boot string
 	// gh is the path of gh, which tells the branch's pull request and the
 	// gist's owner and description, or "" when it is not found
-	gh    string
-	prs   ghCache[pullRequest]
-	gists ghCache[gistDetails]
+	gh string
 }
 
-// New opens the root and, when reloading is on, starts watching it.
-func New(opts Options) (*Server, error) {
+// NewSite makes the part of a server its directories share.
+func NewSite(opts ServerOptions) *Site {
+	site := &Site{opts: opts, static: newStaticFiles(), boot: newPreviewToken()}
+	site.gh, _ = exec.LookPath("gh")
+	// A default theme that does not exist would leave pages unstyled
+	// with nothing to say why
+	if opts.Theme != "" && !slices.Contains(site.themes(), opts.Theme) {
+		log.Printf("gh-mini: no theme %q in %s; using %s", opts.Theme, opts.ThemesDir, builtinTheme)
+		site.opts.Theme = ""
+	}
+	return site
+}
+
+// Server serves one directory.
+type Server struct {
+	site    *Site
+	opts    DirOptions
+	ws      *workspace.Workspace
+	watcher *workspace.Watcher
+	md      *markdown.Renderer
+	tmpl    *template.Template
+	hub     *hub
+	renders *renderCache
+	// previewToken is the value of the preview cookie
+	previewToken string
+	// translations are the layouts of DirOptions.Translations, none when
+	// they are off
+	translations translationLayouts
+	// serving is the root as the About dialog shows it
+	serving string
+	prs     ghCache[pullRequest]
+	gists   ghCache[gistDetails]
+}
+
+// New makes a site for one directory and opens the directory in it.
+func New(sopts ServerOptions, dopts DirOptions) (*Server, error) {
+	return NewSite(sopts).Open(dopts)
+}
+
+// Open opens a directory to serve and, when reloading is on, starts
+// watching it.
+func (site *Site) Open(opts DirOptions) (*Server, error) {
 	opts.Translations = normalizeTranslations(opts.Translations)
 	translations, err := parseTranslations(opts.Translations)
 	if err != nil {
@@ -108,30 +138,22 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
+		site:    site,
 		opts:    opts,
 		ws:      ws,
 		md:      markdown.New(),
 		tmpl:    tmpl,
 		hub:     newHub(),
-		static:  newStaticFiles(),
 		renders: newRenderCache(maxRenderCache),
 		serving: shortenHome(opts.Root, homeDir()),
 
 		translations: translations,
-		boot:         newPreviewToken(),
 	}
-	if opts.PreviewPort != 0 {
+	if site.opts.PreviewPort != 0 {
 		s.previewToken = newPreviewToken()
 	}
-	s.gh, _ = exec.LookPath("gh")
-	// A default theme that does not exist would leave pages unstyled
-	// with nothing to say why
-	if opts.Theme != "" && !slices.Contains(s.themes(), opts.Theme) {
-		log.Printf("gh-mini: no theme %q in %s; using %s", opts.Theme, opts.ThemesDir, builtinTheme)
-		s.opts.Theme = ""
-	}
 	if opts.Reload {
-		s.watcher, err = workspace.Watch(ws, opts.ThemesDir, s.notify)
+		s.watcher, err = workspace.Watch(ws, site.opts.ThemesDir, s.notify)
 		if err != nil {
 			ws.Close()
 			return nil, err
@@ -158,8 +180,8 @@ func (s *Server) Close() error {
 // to the files under the root.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("/_mini/static/", s.static)
-	mux.HandleFunc("/_mini/theme/", s.serveTheme)
+	mux.Handle("/_mini/static/", s.site.static)
+	mux.HandleFunc("/_mini/theme/", s.site.serveTheme)
 	mux.HandleFunc("/_mini/api/tree", s.serveTree)
 	mux.HandleFunc("/_mini/api/status", s.serveStatus)
 	mux.HandleFunc("/_mini/api/branch", s.serveBranch)

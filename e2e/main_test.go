@@ -216,13 +216,14 @@ func (a *app) start(ln net.Listener) {
 			run(a.t, browser, storage.ClearDataForOrigin("http://"+addr, "all"))
 		}
 	}
-	srv, err := server.New(server.Options{
-		Root:        a.root,
-		Name:        "repo",
-		Skip:        a.skip,
-		Reload:      true,
+	srv, err := server.New(server.ServerOptions{
 		ThemesDir:   filepath.Join(a.root, ".themes"),
 		PreviewPort: tcpPort(pln),
+	}, server.DirOptions{
+		Root:   a.root,
+		Name:   "repo",
+		Skip:   a.skip,
+		Reload: true,
 	})
 	if err != nil {
 		a.t.Fatal(err)

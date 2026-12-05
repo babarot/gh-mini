@@ -20,7 +20,7 @@ func TestPageCSP(t *testing.T) {
 			t.Errorf("%s: CSP allows eval", target)
 		}
 	}
-	plain := newServerFor(t, Options{})
+	plain := newServerFor(t, ServerOptions{}, DirOptions{})
 	if csp := get(t, plain.Handler(), "/").header.Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src 'none'") {
 		t.Errorf("without previews: %q", csp)
 	}

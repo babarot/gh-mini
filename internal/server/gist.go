@@ -61,7 +61,7 @@ func (s *Server) newGistView(snap *workspace.Snapshot) *gistView {
 	if o.Gist == "" {
 		return nil
 	}
-	v := &gistView{ID: o.Gist, Owner: o.GistOwner, URL: gistURL(o), Title: s.opts.Name, State: s.ws.Gist(), Lookup: s.gh != ""}
+	v := &gistView{ID: o.Gist, Owner: o.GistOwner, URL: gistURL(o), Title: s.opts.Name, State: s.ws.Gist(), Lookup: s.site.gh != ""}
 	if names := s.gistFiles(snap); len(names) > 0 {
 		v.Title = names[0]
 	}
@@ -262,11 +262,11 @@ func ghGist(gh, id string) *gistDetails {
 func (s *Server) serveGist(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	id := s.ws.Origin().Gist
-	if s.gh == "" || id == "" {
+	if s.site.gh == "" || id == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	d := s.gists.get(id, func() *gistDetails { return ghGist(s.gh, id) })
+	d := s.gists.get(id, func() *gistDetails { return ghGist(s.site.gh, id) })
 	if d == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
