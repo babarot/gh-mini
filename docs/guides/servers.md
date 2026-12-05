@@ -2,6 +2,12 @@
 
 Each gh-mini serves one directory, and several can run at once, one to a directory. A gh-mini takes the port given to `--port`, 6419 if none, or the next free one when it is taken.
 
+`--background` (`-b`) leaves a gh-mini serving and gives the terminal back: it returns once the gh-mini serves, after telling where, as a gh-mini does at start. A gh-mini that cannot start tells why, and `--background` fails with it. One left serving so keeps serving when the terminal is closed, until `--shutdown` stops it:
+
+```sh
+gh mini -b ~/notes
+```
+
 `--list` prints the ones running, a port, the GitHub repository of its origin remote and a directory to a line, separated by tabs. A directory without a remote on GitHub has no repository:
 
 ```console

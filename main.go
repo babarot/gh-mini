@@ -34,6 +34,9 @@ Usage:
   gh-mini --list
   gh-mini --shutdown [PORT | DIR...]
 
+With --background, it returns once serving, and keeps serving until
+--shutdown stops it.
+
 With a FILE, the current directory is served when it holds the file,
 unless it is your home directory or /, and the file is opened.
 
@@ -55,6 +58,9 @@ func main() {
 			// The flag package has told what is wrong already
 			os.Exit(2)
 		}
+		if code, ok := errors.AsType[exitCode](err); ok {
+			os.Exit(int(code))
+		}
 		fmt.Fprintln(os.Stderr, "gh-mini:", err)
 		os.Exit(1)
 	}
@@ -66,6 +72,7 @@ type config struct {
 	previewPort int
 	host        string
 	noOpen      bool
+	background  bool
 	noReload    bool
 	noChanges   bool
 	theme       string
@@ -100,6 +107,8 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs.StringVar(&c.host, "host", "localhost", "address to listen on")
 	fs.IntVar(&c.previewPort, "preview-port", 0, "port for HTML previews; 0 picks a free one")
 	fs.BoolVar(&c.noOpen, "no-open", false, "do not open the browser")
+	fs.BoolVar(&c.background, "b", false, "")
+	fs.BoolVar(&c.background, "background", false, "return once serving, and keep serving until --shutdown")
 	fs.BoolVar(&c.noReload, "no-reload", false, "do not reload pages when files change")
 	fs.BoolVar(&c.noChanges, "no-changes", false, "do not read what changed since the last commit")
 	fs.StringVar(&c.theme, "theme", os.Getenv("GH_MINI_THEME"), "theme to use until one is picked in the page ($GH_MINI_THEME)")
@@ -119,10 +128,13 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 				return
 			}
 			name := "--" + f.Name
-			if f.Name == "port" {
+			switch f.Name {
+			case "port":
 				name = "-p, --port"
+			case "background":
+				name = "-b, --background"
 			}
-			fmt.Fprintf(stderr, "  %-14s %s", name, f.Usage)
+			fmt.Fprintf(stderr, "  %-18s %s", name, f.Usage)
 			if f.DefValue != "" && f.DefValue != "false" {
 				fmt.Fprintf(stderr, " (default %q)", f.DefValue)
 			}
@@ -179,6 +191,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 			}
 		}
 		return shutdown(stop, stderr)
+	}
+	ready, backgrounded := backgrounded()
+	if c.background && !backgrounded {
+		return background(args, stdout, stderr)
 	}
 
 	root, open, err := resolve(c.target)
@@ -260,6 +276,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 	if !c.noOpen {
 		openBrowser(url)
+	}
+	if backgrounded {
+		ready(stdout, stderr)
 	}
 	return serve(ctx, ln, handler)
 }
