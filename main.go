@@ -201,7 +201,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	// One gh-mini to a directory: one serving it already is opened, with
 	// the flags it was started with
 	if in, open := serving(root, open); in != nil {
-		url := in.URL + open
+		url := in.URL + server.DirPrefix(in.Dir) + open
 		fmt.Fprintf(stdout, "gh-mini: already serving %s at %s\n", in.Dir, url)
 		if !c.noOpen {
 			openBrowser(url)
@@ -248,7 +248,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		addr, _ := pln.Addr().(*net.TCPAddr)
 		sopts.PreviewPort = addr.Port
 	}
-	srv, err := server.New(sopts, dopts)
+	site := server.NewSite(sopts)
+	srv, err := site.Open(dopts)
 	if err != nil {
 		return err
 	}
@@ -259,25 +260,25 @@ func run(args []string, stdout, stderr io.Writer) error {
 	defer cancel()
 	if pln != nil {
 		go func() {
-			if err := serve(ctx, pln, srv.PreviewHandler()); err != nil {
+			if err := serve(ctx, pln, site.PreviewHandler()); err != nil {
 				fmt.Fprintln(stderr, "gh-mini: HTML previews stopped:", err)
 			}
 		}()
 	}
 
 	base := "http://" + browserAddr(c.host, ln.Addr())
-	url := base + open
+	url := base + srv.Base() + open
 	fmt.Fprintf(stdout, "gh-mini: serving %s at %s\n", root, url)
 	if ifaddrs, err := net.InterfaceAddrs(); err == nil {
 		for _, addr := range lanAddrs(ln.Addr(), ifaddrs) {
-			fmt.Fprintf(stdout, "gh-mini: also at http://%s%s\n", addr, open)
+			fmt.Fprintf(stdout, "gh-mini: also at http://%s%s%s\n", addr, srv.Base(), open)
 		}
 	}
 	if pln != nil {
 		fmt.Fprintf(stdout, "gh-mini: HTML previews on port %d\n", sopts.PreviewPort)
 	}
 
-	handler := srv.Handler()
+	handler := site.Handler()
 	// Registered for --list and --shutdown; a gh-mini that cannot be is
 	// still a gh-mini
 	if in, err := register(root, srv.Repo(), ln.Addr(), base); err != nil {

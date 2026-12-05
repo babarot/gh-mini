@@ -168,6 +168,7 @@ type app struct {
 	t    *testing.T
 	root string
 	addr string
+	site *server.Site
 	srv  *server.Server
 	hs   *http.Server
 	// skip is what the server leaves out of the tree, as --skip does
@@ -176,9 +177,16 @@ type app struct {
 	phs *http.Server
 }
 
-// URL is the address of a page, such as "/a.md".
+// path is the path of a page, such as "/a.md", as the browser has it:
+// under the path the server serves the directory at.
+func (a *app) path(p string) string {
+	return a.srv.Base() + p
+}
+
+// URL is the address of a page, such as "/a.md", under the path the
+// server serves the directory at.
 func (a *app) URL(path string) string {
-	return "http://" + a.addr + path
+	return "http://" + a.addr + a.srv.Base() + path
 }
 
 // newApp serves a new directory holding files, by path, with live reload
@@ -216,10 +224,11 @@ func (a *app) start(ln net.Listener) {
 			run(a.t, browser, storage.ClearDataForOrigin("http://"+addr, "all"))
 		}
 	}
-	srv, err := server.New(server.ServerOptions{
+	site := server.NewSite(server.ServerOptions{
 		ThemesDir:   filepath.Join(a.root, ".themes"),
 		PreviewPort: tcpPort(pln),
-	}, server.DirOptions{
+	})
+	srv, err := site.Open(server.DirOptions{
 		Root:   a.root,
 		Name:   "repo",
 		Skip:   a.skip,
@@ -228,15 +237,15 @@ func (a *app) start(ln net.Listener) {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	a.srv = srv
-	phs := &http.Server{Handler: srv.PreviewHandler()}
+	a.site, a.srv = site, srv
+	phs := &http.Server{Handler: site.PreviewHandler()}
 	a.phs = phs
 	go func() {
 		if err := phs.Serve(pln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			a.t.Error(err)
 		}
 	}()
-	hs := &http.Server{Handler: srv.Handler()}
+	hs := &http.Server{Handler: site.Handler()}
 	a.hs = hs
 	// Not a.hs, which stop may have cleared before this runs
 	go func() {
@@ -255,6 +264,25 @@ func (a *app) stop() {
 	a.phs.Close()
 	a.srv.Close()
 	a.hs, a.phs, a.srv = nil, nil, nil
+}
+
+// another serves a second directory, holding files, on a's server, until
+// the test ends.
+func (a *app) another(files map[string]string) *app {
+	a.t.Helper()
+	root, err := filepath.EvalSymlinks(a.t.TempDir())
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	b := &app{t: a.t, root: root, addr: a.addr, site: a.site}
+	for name, body := range files {
+		b.write(name, body)
+	}
+	if b.srv, err = a.site.Open(server.DirOptions{Root: root, Name: "other", Reload: true}); err != nil {
+		a.t.Fatal(err)
+	}
+	a.t.Cleanup(func() { b.srv.Close() })
+	return b
 }
 
 // restart stops the server, if it runs, and starts another on the same

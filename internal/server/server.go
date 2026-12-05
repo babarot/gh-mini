@@ -78,11 +78,14 @@ type Site struct {
 	previewKey []byte
 	previewMu  sync.Mutex
 	previews   map[string]*Server
+	// dirs are the directories the site routes to, by their keys
+	dirsMu sync.Mutex
+	dirs   map[string]*Server
 }
 
 // NewSite makes the part of a server its directories share.
 func NewSite(opts ServerOptions) *Site {
-	site := &Site{opts: opts, static: newStaticFiles(), boot: newPreviewToken(), previewKey: make([]byte, 32), previews: map[string]*Server{}}
+	site := &Site{opts: opts, static: newStaticFiles(), boot: newPreviewToken(), previewKey: make([]byte, 32), previews: map[string]*Server{}, dirs: map[string]*Server{}}
 	_, _ = rand.Read(site.previewKey)
 	site.gh, _ = exec.LookPath("gh")
 	// A default theme that does not exist would leave pages unstyled
@@ -102,6 +105,9 @@ type Server struct {
 	watcher *workspace.Watcher
 	md      *markdown.Renderer
 	tmpl    *template.Template
+	// mux routes the paths under the directory's base, with the base taken
+	// off
+	mux     *http.ServeMux
 	hub     *hub
 	renders *renderCache
 	// previewID names the directory's previews, under localhost
@@ -124,15 +130,28 @@ type Server struct {
 	gists ghCache[gistDetails]
 }
 
-// New makes a site for one directory and opens the directory in it.
+// New makes a site for one directory and opens the directory in it, to
+// be served from the root by the Server's Handler.
 func New(sopts ServerOptions, dopts DirOptions) (*Server, error) {
-	return NewSite(sopts).Open(dopts)
+	return NewSite(sopts).openAt("", dopts)
 }
 
-// Open opens a directory to serve from the root and, when reloading is
-// on, starts watching it.
+// Open opens a directory for the site to serve under its key and, when
+// reloading is on, starts watching it. Closing the Server stops serving it.
 func (site *Site) Open(opts DirOptions) (*Server, error) {
-	return site.openAt("", opts)
+	home := homeDir()
+	if err := checkKey(opts.Root, home); err != nil {
+		return nil, fmt.Errorf("%s is %w", opts.Root, err)
+	}
+	s, err := site.openAt(dirPrefix(opts.Root, home), opts)
+	if err != nil {
+		return nil, err
+	}
+	if err := site.addDir(s); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 // openAt opens a directory to serve under base, a path such as "/docs"
@@ -185,6 +204,7 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 			return nil, err
 		}
 	}
+	s.mux = s.dirMux()
 	site.openPreview(s)
 	return s, nil
 }
@@ -197,6 +217,7 @@ func (s *Server) Repo() string {
 }
 
 func (s *Server) Close() error {
+	s.site.removeDir(s)
 	s.site.closePreview(s)
 	if s.watcher != nil {
 		s.watcher.Close()
@@ -204,22 +225,30 @@ func (s *Server) Close() error {
 	return s.ws.Close()
 }
 
-// Handler routes the server's own files under /_mini/ and everything else
-// to the files under the root.
+// Handler serves the directory alone, from the root: the site's own files
+// under /_mini/, and everything else from the directory.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/_mini/static/", s.site.static)
 	mux.HandleFunc("/_mini/theme/", s.site.serveTheme)
+	mux.HandleFunc("/_mini/events", s.site.serveEvents)
+	mux.Handle("/", s.mux)
+	return s.site.checkHost(mux)
+}
+
+// dirMux routes the directory's API and pages, at paths with its base
+// taken off.
+func (s *Server) dirMux() *http.ServeMux {
+	mux := http.NewServeMux()
 	mux.HandleFunc("/_mini/api/tree", s.serveTree)
 	mux.HandleFunc("/_mini/api/status", s.serveStatus)
 	mux.HandleFunc("/_mini/api/branch", s.serveBranch)
 	mux.HandleFunc("/_mini/api/pr", s.servePR)
 	mux.HandleFunc("/_mini/api/gist", s.serveGist)
 	mux.HandleFunc("/_mini/changes", s.serveChangesPage)
-	mux.HandleFunc("/_mini/events", s.site.serveEvents)
 	mux.HandleFunc("/_mini/api/changes", s.serveChanges)
 	mux.HandleFunc("/", s.servePath)
-	return s.site.checkHost(mux)
+	return mux
 }
 
 // serveTree serves the tree as JSON. The browser asks again on every page,
