@@ -74,10 +74,11 @@ type Server struct {
 	// boot tells this process from the one before it: a page from an
 	// earlier run reloads when the event stream gives another one
 	boot string
-	// gh is the path of gh, which tells the branch's pull request, or ""
-	// when it is not found
-	gh  string
-	prs prCache
+	// gh is the path of gh, which tells the branch's pull request and the
+	// gist's owner and description, or "" when it is not found
+	gh    string
+	prs   ghCache[pullRequest]
+	gists ghCache[gistDetails]
 }
 
 // New opens the root and, when reloading is on, starts watching it.
@@ -163,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/_mini/api/status", s.serveStatus)
 	mux.HandleFunc("/_mini/api/branch", s.serveBranch)
 	mux.HandleFunc("/_mini/api/pr", s.servePR)
+	mux.HandleFunc("/_mini/api/gist", s.serveGist)
 	mux.HandleFunc("/_mini/changes", s.serveChangesPage)
 	mux.HandleFunc("/_mini/events", s.serveEvents)
 	mux.HandleFunc("/_mini/api/changes", s.serveChanges)

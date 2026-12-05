@@ -34,9 +34,19 @@
     {{- if .Owner}}
     <a class="owner" href="{{if .Gist}}https://gist.github.com/{{else}}https://github.com/{{end}}{{.Owner}}">{{.Owner}}</a>
     <span class="sep">/</span>
+    {{- else if and .Gist .Gist.Lookup}}
+    {{- /* Filled once gh tells the gist's owner */}}
+    <a class="owner" data-gist-owner hidden></a>
+    <span class="sep" data-gist-owner hidden>/</span>
     {{- end}}
     <a href="/">{{.Repo}}</a>
   </div>
+  {{- if and .Gist .Gist.Lookup}}
+  <span class="branch" data-gist-secret title="Secret gist: only those with its URL see it" hidden>
+    <svg class="octicon" viewBox="0 0 16 16" width="16" height="16"><path d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25ZM10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"></path></svg>
+    <span class="branch-name">Secret</span>
+  </span>
+  {{- end}}
   {{- if .Branch}}
   {{- with .BranchInfo}}
   <button type="button" class="branch" id="mini.branch" popovertarget="mini.branch-panel" title="Current branch: {{$.Branch}}">
@@ -247,14 +257,18 @@
 
     {{- with .Dir}}
     {{- with .Gist}}
+    {{- if $.Gist.Lookup}}
+    <p class="gist-desc" data-gist-desc>Loading gist details…</p>
+    {{- end}}
     <div class="gist-info">
       {{- if .Known}}
       <span class="meta">{{.Files}} {{if eq .Files 1}}file{{else}}files{{end}}</span>
+      <span class="meta">{{.Revisions}} {{if eq .Revisions 1}}revision{{else}}revisions{{end}}</span>
       {{- if .Unpushed}}
       <span class="unpushed" title="The gist does not have them">{{.Unpushed}} {{if eq .Unpushed 1}}commit{{else}}commits{{end}} not pushed</span>
       {{- end}}
       {{- end}}
-      <a class="gist-open" href="{{$.Gist.URL}}"><svg class="octicon" viewBox="0 0 16 16" width="16" height="16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"></path></svg>Open on Gist</a>
+      <a class="gist-open" href="{{$.Gist.URL}}" data-gist-open><svg class="octicon" viewBox="0 0 16 16" width="16" height="16"><path d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2Zm6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03 9.28 7.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.75-3.75-1.543-1.543A.25.25 0 0 1 10.604 1Z"></path></svg>Open on Gist</a>
     </div>
     {{- end}}
     <div class="box">

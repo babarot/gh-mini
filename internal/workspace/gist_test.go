@@ -41,7 +41,7 @@ func TestGist(t *testing.T) {
 		t.Errorf("repo: %q, want none", w.Repo())
 	}
 	s := w.Gist()
-	if s == nil || !s.Files["a.md"] || !s.Files["README.md"] || len(s.Files) != 2 || s.Unpushed != 0 {
+	if s == nil || !s.Files["a.md"] || !s.Files["README.md"] || len(s.Files) != 2 || s.Unpushed != 0 || s.Revisions != 1 {
 		t.Fatalf("pushed: %+v", s)
 	}
 
@@ -51,7 +51,7 @@ func TestGist(t *testing.T) {
 		t.Errorf("two commits not pushed: %+v", s)
 	}
 	git(t, dir, "push", "-q")
-	if s := w.Gist(); s == nil || !s.Files["b.md"] || s.Unpushed != 0 {
+	if s := w.Gist(); s == nil || !s.Files["b.md"] || s.Unpushed != 0 || s.Revisions != 3 {
 		t.Errorf("after the push: %+v", s)
 	}
 

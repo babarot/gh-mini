@@ -887,6 +887,8 @@ body[data-kind="html"] .main > .box:has(> .html-preview) {
 .commits .commit-subject { color: var(--fgColor-default); }
 .unpushed { padding: 0 6px; color: var(--fgColor-attention); font-size: 11px; white-space: nowrap; border: 1px dashed currentColor; border-radius: 2em; }
 /* A gist's clone: what the gist has, and the files one after another */
+.gist-desc { margin: -8px 0 8px; color: var(--fgColor-muted); font-size: 16px; }
+.gist-desc + .gist-info { margin-top: 0; }
 .gist-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 16px; font-size: 12px; }
 .gist-open { display: inline-flex; align-items: center; gap: 4px; }
 .gist-name { font-weight: 600; }
