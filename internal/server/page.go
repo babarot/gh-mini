@@ -74,6 +74,9 @@ type layout struct {
 	// URLBase is put before the URLs of its pages and APIs
 	DirKey  string
 	URLBase string
+	// Gen tells the server of the directory from one before it, for the
+	// page to tell its changes from another's
+	Gen     string
 	Ignored bool
 	// Settings holds the value of every setting, by key, and
 	// SettingSections what the settings dialog shows, page by page.
@@ -105,6 +108,7 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 		Path:     rel,
 		DirKey:   s.key,
 		URLBase:  s.base,
+		Gen:      s.gen,
 		Settings: s.settings(r),
 		Reload:   s.opts.Reload,
 		Seq:      seqOf(r),

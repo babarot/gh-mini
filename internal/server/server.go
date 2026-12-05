@@ -69,6 +69,8 @@ type Site struct {
 	// gh is the path of gh, which tells the branch's pull request and the
 	// gist's owner and description, or "" when it is not found
 	gh string
+	// streams are the browsers' event streams
+	streams streams
 }
 
 // NewSite makes the part of a server its directories share.
@@ -106,7 +108,10 @@ type Server struct {
 	key string
 	// base is put before the URLs of the pages and the APIs of this
 	// directory: "" while the directory is served from the root
-	base  string
+	base string
+	// gen tells this server of the directory from one before it, which
+	// numbered its changes on its own
+	gen   string
 	prs   ghCache[pullRequest]
 	gists ghCache[gistDetails]
 }
@@ -150,6 +155,7 @@ func (site *Site) openAt(base string, opts DirOptions) (*Server, error) {
 		serving: shortenHome(opts.Root, home),
 		key:     dirPrefix(opts.Root, home),
 		base:    base,
+		gen:     newPreviewToken(),
 
 		translations: translations,
 	}
@@ -202,7 +208,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/_mini/api/pr", s.servePR)
 	mux.HandleFunc("/_mini/api/gist", s.serveGist)
 	mux.HandleFunc("/_mini/changes", s.serveChangesPage)
-	mux.HandleFunc("/_mini/events", s.serveEvents)
+	mux.HandleFunc("/_mini/events", s.site.serveEvents)
 	mux.HandleFunc("/_mini/api/changes", s.serveChanges)
 	mux.HandleFunc("/", s.servePath)
 	return s.checkHost(mux)

@@ -515,8 +515,9 @@ func TestHandlerThemeOverridesBuiltin(t *testing.T) {
 	}
 }
 
-// events reads the server's event stream and sends each change on.
-func events(t *testing.T, url string) <-chan change {
+// events reads the server's event stream and sends on each change, and each
+// theme saved.
+func events(t *testing.T, url string) <-chan told {
 	t.Helper()
 	res, err := http.Get(url + "/_mini/events")
 	if err != nil {
@@ -527,19 +528,27 @@ func events(t *testing.T, url string) <-chan change {
 	if !sc.Scan() || sc.Text() != ": connected" {
 		t.Fatalf("first line = %q", sc.Text())
 	}
-	out := make(chan change, 16)
+	out := make(chan told, 16)
 	go func() {
 		defer close(out)
 		for sc.Scan() {
 			if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
 				var c change
 				if json.Unmarshal([]byte(data), &c) == nil {
-					out <- c
+					out <- told{change: c}
 				}
+			} else if sc.Text() == "event: theme" {
+				out <- told{theme: true}
 			}
 		}
 	}()
 	return out
+}
+
+// told is what the event stream told: a change, or that a theme was saved.
+type told struct {
+	change
+	theme bool
 }
 
 func newReloadServer(t *testing.T) (root, themes, url string) {
@@ -559,9 +568,9 @@ func newReloadServer(t *testing.T) (root, themes, url string) {
 }
 
 // waitFor collects changes until want returns true for what was collected.
-func waitFor(t *testing.T, ch <-chan change, want func(change) bool) {
+func waitFor(t *testing.T, ch <-chan told, want func(told) bool) {
 	t.Helper()
-	var got change
+	var got told
 	timeout := time.After(5 * time.Second)
 	for !want(got) {
 		select {
@@ -569,7 +578,7 @@ func waitFor(t *testing.T, ch <-chan change, want func(change) bool) {
 			if !ok {
 				t.Fatal("stream closed")
 			}
-			got.Theme = got.Theme || c.Theme
+			got.theme = got.theme || c.theme
 			got.Structure = got.Structure || c.Structure
 			got.Status = got.Status || c.Status
 			got.Head = got.Head || c.Head
@@ -585,7 +594,7 @@ func TestHandlerEvents(t *testing.T) {
 	ch := events(t, url)
 	writeFile(t, filepath.Join(root, "docs", "guide.md"), []byte("# Changed\n"))
 	writeFile(t, filepath.Join(themes, "sepia.css"), []byte(":root {}\n"))
-	waitFor(t, ch, func(c change) bool { return c.Theme && slices.Contains(c.Paths, "docs/guide.md") })
+	waitFor(t, ch, func(c told) bool { return c.theme && slices.Contains(c.Paths, "docs/guide.md") })
 }
 
 // Staging a file changes only git's index, and is told as a change of
@@ -594,9 +603,9 @@ func TestHandlerEventsStatus(t *testing.T) {
 	root, _, url := newReloadServer(t)
 	writeFile(t, filepath.Join(root, "README.md"), []byte("# Changed\n"))
 	ch := events(t, url)
-	waitFor(t, ch, func(c change) bool { return c.Status })
+	waitFor(t, ch, func(c told) bool { return c.Status })
 	git(t, root, "add", "README.md")
-	waitFor(t, ch, func(c change) bool { return c.Status && len(c.Paths) == 0 })
+	waitFor(t, ch, func(c told) bool { return c.Status && len(c.Paths) == 0 })
 }
 
 // The stream names the server's boot ID first, the one its pages carry,
@@ -639,7 +648,7 @@ func TestHandlerEventsInIgnoredDir(t *testing.T) {
 	}
 	res.Body.Close()
 	writeFile(t, filepath.Join(root, "local-only", "note.md"), []byte("# Changed\n"))
-	waitFor(t, ch, func(c change) bool { return slices.Contains(c.Paths, "local-only/note.md") })
+	waitFor(t, ch, func(c told) bool { return slices.Contains(c.Paths, "local-only/note.md") })
 }
 
 func TestHandlerStaticFiles(t *testing.T) {

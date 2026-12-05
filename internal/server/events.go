@@ -12,14 +12,19 @@ import (
 	"github.com/babarot/gh-mini/internal/workspace"
 )
 
-// change is what the browser is told after files change. Pages reload only
-// for changes that affect them; Structure refreshes the sidebar.
+// change is what the browser is told after files of a directory change.
+// Pages reload only for changes that affect them; Structure refreshes the
+// sidebar.
 type change struct {
+	// Dir is the key of the directory that changed, and Gen the
+	// generation of the server serving it: a page of another one reads
+	// everything again, as the numbers below are not its
+	Dir   string   `json:"dir"`
+	Gen   string   `json:"gen"`
 	Paths []string `json:"paths"`
 	// Dirs are directories where changes were too many to list
 	Dirs      []string `json:"dirs,omitempty"`
 	Structure bool     `json:"structure"`
-	Theme     bool     `json:"theme"`
 	// Status tells that what changed since the last commit changed
 	Status bool `json:"status,omitempty"`
 	// Head tells that HEAD or a branch of origin moved, which changes
@@ -41,13 +46,12 @@ const maxHistory = 256
 // change it shows, and asks for those after it on each of these.
 type hub struct {
 	mu      sync.Mutex
-	subs    map[*subscriber]struct{}
 	seq     uint64
 	history []change
 }
 
 func newHub() *hub {
-	return &hub{subs: map[*subscriber]struct{}{}}
+	return &hub{}
 }
 
 // current is the number of the latest change.
@@ -77,9 +81,8 @@ func (h *hub) since(seq uint64) change {
 	return c
 }
 
-// subscriber is one browser's stream. Changes that come while it is still
-// writing an earlier one are merged into one pending change rather than
-// queued, so none is lost however slow the browser is.
+// subscriber merges the changes of one directory into one pending change,
+// for a stream to write or a page catching up.
 type subscriber struct {
 	mu      sync.Mutex
 	pending *change
@@ -88,21 +91,8 @@ type subscriber struct {
 	ready chan struct{}
 }
 
-func (h *hub) subscribe() *subscriber {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	sub := &subscriber{ready: make(chan struct{}, 1)}
-	h.subs[sub] = struct{}{}
-	return sub
-}
-
-func (h *hub) unsubscribe(sub *subscriber) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.subs, sub)
-}
-
-func (h *hub) publish(c change) {
+// publish numbers a change and keeps it, and returns it numbered.
+func (h *hub) publish(c change) change {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.seq++
@@ -111,9 +101,7 @@ func (h *hub) publish(c change) {
 	if len(h.history) > maxHistory {
 		h.history = append(h.history[:0:0], h.history[len(h.history)-maxHistory:]...)
 	}
-	for sub := range h.subs {
-		sub.add(c)
-	}
+	return c
 }
 
 func (sub *subscriber) add(c change) {
@@ -135,8 +123,8 @@ func (sub *subscriber) add(c change) {
 			sub.pending.Dirs = append(sub.pending.Dirs, d)
 		}
 	}
+	sub.pending.Dir, sub.pending.Gen = c.Dir, c.Gen
 	sub.pending.Structure = sub.pending.Structure || c.Structure
-	sub.pending.Theme = sub.pending.Theme || c.Theme
 	sub.pending.Status = sub.pending.Status || c.Status
 	sub.pending.Head = sub.pending.Head || c.Head
 	sub.pending.Resync = sub.pending.Resync || c.Resync
@@ -159,7 +147,117 @@ func (sub *subscriber) take() (change, bool) {
 	return c, true
 }
 
-func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
+// stream is one browser's event stream, which tells the changes of every
+// directory the site serves. Changes that come while it is still writing
+// an earlier one are merged, a pending change for each directory, rather
+// than queued, so none is lost however slow the browser is.
+type stream struct {
+	mu sync.Mutex
+	// dirs are the pending changes by directory and generation: those of
+	// a server of the directory before this one are numbered on their own
+	// and are not merged with this one's
+	dirs map[dirGen]*subscriber
+	// order is the directories with a change pending, the first changed
+	// first
+	order []dirGen
+	// theme tells that a theme changed, which is no directory's
+	theme bool
+	// ready has a value while anything is pending
+	ready chan struct{}
+}
+
+// dirGen is a directory and the generation of the server of it.
+type dirGen struct{ dir, gen string }
+
+func (st *stream) add(c change) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	k := dirGen{c.Dir, c.Gen}
+	sub := st.dirs[k]
+	if sub == nil {
+		sub = &subscriber{ready: make(chan struct{}, 1)}
+		st.dirs[k] = sub
+		st.order = append(st.order, k)
+	}
+	sub.add(c)
+	st.signal()
+}
+
+func (st *stream) addTheme() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.theme = true
+	st.signal()
+}
+
+func (st *stream) signal() {
+	select {
+	case st.ready <- struct{}{}:
+	default:
+	}
+}
+
+// take returns what is pending and clears it.
+func (st *stream) take() (changes []change, theme bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, k := range st.order {
+		if c, ok := st.dirs[k].take(); ok {
+			changes = append(changes, c)
+		}
+	}
+	clear(st.dirs)
+	st.order = st.order[:0]
+	theme, st.theme = st.theme, false
+	return changes, theme
+}
+
+// streams are the browsers' event streams, which every directory of the
+// site tells its changes to.
+type streams struct {
+	mu   sync.Mutex
+	subs map[*stream]struct{}
+}
+
+func (ss *streams) subscribe() *stream {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	st := &stream{dirs: map[dirGen]*subscriber{}, ready: make(chan struct{}, 1)}
+	if ss.subs == nil {
+		ss.subs = map[*stream]struct{}{}
+	}
+	ss.subs[st] = struct{}{}
+	return st
+}
+
+func (ss *streams) unsubscribe(st *stream) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	delete(ss.subs, st)
+}
+
+// publish tells every stream a directory's change.
+func (ss *streams) publish(c change) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	for st := range ss.subs {
+		st.add(c)
+	}
+}
+
+// publishTheme tells every stream that a theme changed.
+func (ss *streams) publishTheme() {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	for st := range ss.subs {
+		st.addTheme()
+	}
+}
+
+// serveEvents is the event stream of the site: the changes of every
+// directory it serves, each with the directory's key, as data events, and
+// a theme saved as a theme event.
+func (site *Site) serveEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -167,12 +265,12 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	sub := s.hub.subscribe()
-	defer s.hub.unsubscribe(sub)
+	st := site.streams.subscribe()
+	defer site.streams.unsubscribe(st)
 	fmt.Fprint(w, ": connected\n\n")
 	// Sent on every connection, so that a browser that lost the stream
 	// learns whether the server it reached is the one it had
-	fmt.Fprintf(w, "event: boot\ndata: %s\n\n", s.site.boot)
+	fmt.Fprintf(w, "event: boot\ndata: %s\n\n", site.boot)
 	flusher.Flush()
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
@@ -183,13 +281,15 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
-		case <-sub.ready:
-			c, ok := sub.take()
-			if !ok {
-				continue
+		case <-st.ready:
+			changes, theme := st.take()
+			for _, c := range changes {
+				b, _ := json.Marshal(c)
+				fmt.Fprintf(w, "data: %s\n\n", b)
 			}
-			b, _ := json.Marshal(c)
-			fmt.Fprintf(w, "data: %s\n\n", b)
+			if theme {
+				fmt.Fprint(w, "event: theme\ndata: {}\n\n")
+			}
 			flusher.Flush()
 		}
 	}
@@ -208,11 +308,12 @@ func (s *Server) serveChanges(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Type", "application/json")
 	c := change{Resync: true, Seq: s.hub.current()}
-	// The numbers of another server, started before this one, are not
-	// this one's
-	if q.Get("boot") == s.site.boot {
+	// The numbers of another server, started before this one or serving
+	// the directory before this one, are not this one's
+	if q.Get("boot") == s.site.boot && q.Get("gen") == s.gen {
 		c = s.hub.since(seq)
 	}
+	c.Dir, c.Gen = s.key, s.gen
 	_ = json.NewEncoder(w).Encode(c)
 }
 
@@ -232,10 +333,15 @@ func seqOf(r *http.Request) uint64 {
 
 // notify tells the browsers what changed. HEAD or a branch of origin
 // moving changes where the branch stands, which Head tells; when it
-// changes what is uncommitted, Status tells that too.
+// changes what is uncommitted, Status tells that too. A theme saved is
+// told on its own, as it is no directory's.
 func (s *Server) notify(e workspace.Event) {
-	if len(e.Paths) == 0 && len(e.Dirs) == 0 && !e.Structure && !e.Theme && !e.Resync && !e.Status && !e.GitHead {
+	if e.Theme {
+		s.site.streams.publishTheme()
+	}
+	if len(e.Paths) == 0 && len(e.Dirs) == 0 && !e.Structure && !e.Resync && !e.Status && !e.GitHead {
 		return
 	}
-	s.hub.publish(change{Paths: e.Paths, Dirs: e.Dirs, Structure: e.Structure, Theme: e.Theme, Resync: e.Resync, Status: e.Status, Head: e.GitHead})
+	c := s.hub.publish(change{Dir: s.key, Gen: s.gen, Paths: e.Paths, Dirs: e.Dirs, Structure: e.Structure, Resync: e.Resync, Status: e.Status, Head: e.GitHead})
+	s.site.streams.publish(c)
 }
