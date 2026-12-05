@@ -74,6 +74,9 @@ function ghosts(files) {
   return by;
 }
 
+// gist is set on a gist's clone, whose directories the gist cannot hold
+const gist = Boolean(document.body.dataset.gist);
+
 const byName = (a, b) => (a.dir !== b.dir ? (a.dir ? -1 : 1) : a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0);
 
 const hidingIgnored = () => document.documentElement.dataset.hideignoreddirs === "true";
@@ -85,7 +88,7 @@ function rowHTML(node, files, dirs) {
   return '<a class="' + cls + '" href="' + href(node.path, node.dir) + '" data-path="' + esc(node.path) + '"' +
     (node.dir ? ' data-dir="1" aria-expanded="' + open.has(node.path) + '"' : "") +
     (node.path === current ? ' aria-current="page"' : "") +
-    ' title="' + esc(node.name) + '">' + icon + '<span class="label">' + esc(node.name) + "</span>" +
+    ' title="' + esc(node.name) + (node.dir && gist && !node.path.includes("/") ? " (gists hold no directories)" : "") + '">' + icon + '<span class="label">' + esc(node.name) + "</span>" +
     (node.dir ? (dirs.has(node.path) ? '<span class="status-dot" title="Has changes"></span>' : "") : letterHTML(f)) + "</a>";
 }
 

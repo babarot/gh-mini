@@ -59,6 +59,9 @@ type layout struct {
 	Owner  string
 	Repo   string
 	Branch string
+	// Gist is set when the directory is the top of a gist's clone, which
+	// the page shows as the gist, with no branch
+	Gist *gistView
 	// BranchInfo is where the branch stands against its base, set on a
 	// branch other than the base
 	BranchInfo *workspace.BranchInfo
@@ -111,6 +114,10 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 	if p.Owner != "" {
 		full = p.Owner + "/" + p.Repo
 	}
+	if p.Gist = s.newGistView(snap); p.Gist != nil {
+		p.Owner, p.Repo = p.Gist.Owner, p.Gist.Title
+		full = gistTitle(p.Gist)
+	}
 	p.Title = full
 	var etag string
 	p.status, _, etag = s.statusFor(snap, p.Settings)
@@ -126,7 +133,10 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 		}
 		p.Ignored = snap.Ignored(rel)
 	}
-	if b := s.ws.Branch(); b != nil && !b.OnBase {
+	if p.Gist != nil {
+		// A gist has one branch, of no use to tell
+		p.Branch = ""
+	} else if b := s.ws.Branch(); b != nil && !b.OnBase {
 		p.BranchInfo, p.Branch = b, b.Branch
 		// Tabs of worktrees of one repository tell apart by it
 		p.Title += " · " + p.Branch

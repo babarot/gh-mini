@@ -57,7 +57,7 @@ function restore() {
 // changed paths otherwise. onStatus runs when what changed since the last
 // commit changed, and tells the paths whose status is not what it was.
 // onHead runs when HEAD or a branch of origin moved, which reloads no
-// page.
+// page but a gist's.
 export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) {
   restore();
   if (!page.reload) return;
@@ -67,7 +67,12 @@ export function initReload({ onTheme, onStructure, onFiles, onStatus, onHead }) 
   const onChange = (c) => {
     if (!c.resync && c.seq <= last) return;
     last = Math.max(last, c.seq || 0);
-    if (c.head) onHead();
+    if (c.head) {
+      onHead();
+      // A gist's clone marks what the gist does not have yet, which a push
+      // or a fetch changes
+      if (document.body.dataset.gist && page.kind !== "changes") reload();
+    }
     if (c.status) {
       // A directory's page lists how its files changed: staging one or
       // committing it changes no file, but the page

@@ -21,6 +21,9 @@ type dirView struct {
 	Readme  string
 	Content template.HTML
 	Langs   []langTab
+	// Gist is set on the top page of a gist's clone, which shows its
+	// files in place of a README
+	Gist *gistRoot
 }
 
 type entry struct {
@@ -39,6 +42,10 @@ type entry struct {
 	// Class is the row's: ignored, hideable when the setting to hide
 	// ignored directories may, and changed with its letter, s-M and so on
 	Class string
+	// Pill tells what of a gist's clone the gist does not have, and
+	// PillTitle why
+	Pill      string
+	PillTitle string
 }
 
 func (s *Server) serveDir(w http.ResponseWriter, r *http.Request, snap *workspace.Snapshot, rel string) {
@@ -138,6 +145,11 @@ func (s *Server) serveDir(w http.ResponseWriter, r *http.Request, snap *workspac
 		}
 		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 	})
+	if p.Gist != nil && rel == "." {
+		v.Gist, p.Features = s.newGistRoot(p.Gist, v.Entries)
+		s.render(w, p)
+		return
+	}
 
 	var readmes []member
 	if readme != nil {
