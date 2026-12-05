@@ -19,9 +19,9 @@ type aboutView struct {
 }
 
 func (s *Server) about() aboutView {
-	a := aboutView{Version: s.opts.Version, Serving: s.serving, RepoURL: repoURL}
-	if s.opts.Revision != "" {
-		a.CommitURL = repoURL + "/commit/" + s.opts.Revision
+	a := aboutView{Version: s.site.opts.Version, Serving: s.serving, RepoURL: repoURL}
+	if s.site.opts.Revision != "" {
+		a.CommitURL = repoURL + "/commit/" + s.site.opts.Revision
 	}
 	return a
 }

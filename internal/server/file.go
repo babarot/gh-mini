@@ -222,7 +222,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, snap *workspa
 		v.GistURL = p.Gist.URL + "#" + gistAnchor(rel)
 	}
 	plain := r.URL.Query().Get("plain") == "1"
-	if isHTML(rel) && s.opts.PreviewPort != 0 {
+	if isHTML(rel) && s.site.opts.PreviewPort != 0 {
 		preview := s.htmlPreview(r, p.Settings)
 		v.Views = []viewTab{{Label: "Preview", Href: "?preview=1", Current: preview}, {Label: "Code", Href: "?plain=1", Current: !preview}}
 		if preview && !diffView(r, p, snap, rel) {

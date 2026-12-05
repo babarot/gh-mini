@@ -109,7 +109,7 @@ var settingDefs = []setting{
 		Control:     "toggle",
 		Default:     func(*Server) string { return "false" },
 		Unavailable: func(s *Server) string {
-			if s.opts.PreviewPort == 0 {
+			if s.site.opts.PreviewPort == 0 {
 				return "HTML previews are off: gh-mini could not listen on a port for them"
 			}
 			return ""
@@ -296,15 +296,15 @@ func cookieValue(r *http.Request, name string) (string, bool) {
 
 func themeChoices(s *Server) []choice {
 	var out []choice
-	for _, t := range s.themes() {
+	for _, t := range s.site.themes() {
 		out = append(out, choice{Value: t, Label: t})
 	}
 	return out
 }
 
 func defaultTheme(s *Server) string {
-	if s.opts.Theme != "" {
-		return s.opts.Theme
+	if s.site.opts.Theme != "" {
+		return s.site.opts.Theme
 	}
 	return builtinTheme
 }

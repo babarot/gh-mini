@@ -17,7 +17,7 @@ import (
 //   - frame-src allows the preview server only, for HTML previews
 func (s *Server) contentSecurityPolicy(r *http.Request) string {
 	frame := "'none'"
-	if s.opts.PreviewPort != 0 {
+	if s.site.opts.PreviewPort != 0 {
 		frame = s.previewOrigin(r)
 	}
 	return strings.Join([]string{

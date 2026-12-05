@@ -102,8 +102,8 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 		Settings: s.settings(r),
 		Reload:   s.opts.Reload,
 		Seq:      seqOf(r),
-		Boot:     s.boot,
-		Static:   s.static.prefix(),
+		Boot:     s.site.boot,
+		Static:   s.site.static.prefix(),
 		About:    s.about(),
 	}}
 	p.Owner, p.Repo, _ = strings.Cut(s.ws.Repo(), "/")

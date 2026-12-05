@@ -21,7 +21,7 @@ func newPreviewServer(t *testing.T) (*Server, string) {
 	} {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(name)), []byte(body))
 	}
-	srv, err := New(Options{Root: root, Name: "repo", ThemesDir: themes, PreviewPort: testPreviewPort})
+	srv, err := New(ServerOptions{ThemesDir: themes, PreviewPort: testPreviewPort}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestPreviewServer(t *testing.T) {
 }
 
 func TestPreviewTokenOnlyWithPort(t *testing.T) {
-	srv := newServerFor(t, Options{})
+	srv := newServerFor(t, ServerOptions{}, DirOptions{})
 	if srv.previewToken != "" {
 		t.Error("a token without a preview port")
 	}
@@ -88,11 +88,11 @@ func TestPreviewTokenOnlyWithPort(t *testing.T) {
 	}
 }
 
-func newServerFor(t *testing.T, opts Options) *Server {
+func newServerFor(t *testing.T, sopts ServerOptions, opts DirOptions) *Server {
 	t.Helper()
 	root, _ := newTestRepo(t)
 	opts.Root, opts.Name = root, "repo"
-	srv, err := New(opts)
+	srv, err := New(sopts, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestHTMLPage(t *testing.T) {
 
 // Without a preview server, HTML files are code with no switch.
 func TestHTMLPageWithoutPreviews(t *testing.T) {
-	srv := newServerFor(t, Options{})
+	srv := newServerFor(t, ServerOptions{}, DirOptions{})
 	writeFile(t, filepath.Join(srv.opts.Root, "page.html"), []byte("<p>x</p>"))
 	r := get(t, srv.Handler(), "/page.html?preview=1", sameOrigin)
 	r.expect(t, http.StatusOK, `data-kind="code"`)

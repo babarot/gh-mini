@@ -44,7 +44,7 @@ func callsOf(t *testing.T, calls string) []string {
 // only for a branch pushed.
 func TestHandlerPR(t *testing.T) {
 	calls := stubGH(t, `{"number":3,"title":"Add a page","state":"OPEN","isDraft":false,"url":"https://github.com/example/repo/pull/3"}`)
-	root, srv := newBranchServer(t, Options{})
+	root, srv := newBranchServer(t, ServerOptions{}, DirOptions{})
 	h := srv.Handler()
 	get(t, h, "/_mini/api/pr").expect(t, 204)
 

@@ -67,13 +67,13 @@ func TestHubSince(t *testing.T) {
 // everything again: its numbers are not this server's.
 func TestServeChangesBoot(t *testing.T) {
 	root, _ := newTestRepo(t)
-	srv, err := New(Options{Root: root, Name: "repo"})
+	srv, err := New(ServerOptions{}, DirOptions{Root: root, Name: "repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { srv.Close() })
 	srv.hub.publish(change{Paths: []string{"a.md"}})
-	for boot, resync := range map[string]bool{srv.boot: false, "other": true, "": true} {
+	for boot, resync := range map[string]bool{srv.site.boot: false, "other": true, "": true} {
 		r := get(t, srv.Handler(), "/_mini/api/changes?since=0&boot="+boot)
 		var c change
 		if err := json.Unmarshal([]byte(r.body), &c); err != nil {

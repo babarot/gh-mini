@@ -21,12 +21,13 @@ var fullDate = regexp.MustCompile(`[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2} [A-
 // the About dialog shows, a new directory each run.
 func TestGoldenPages(t *testing.T) {
 	root, themes := newTestRepo(t)
-	srv, err := New(Options{
-		Root:      root,
-		Name:      "repo",
-		Skip:      []string{".git", "node_modules", ".DS_Store"},
+	srv, err := New(ServerOptions{
 		ThemesDir: themes,
 		Version:   "1.2.3",
+	}, DirOptions{
+		Root: root,
+		Name: "repo",
+		Skip: []string{".git", "node_modules", ".DS_Store"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +55,7 @@ func TestGoldenPages(t *testing.T) {
 			if r.code != http.StatusOK && r.code != http.StatusNotFound {
 				t.Fatalf("status %d", r.code)
 			}
-			body := strings.ReplaceAll(r.body, srv.static.prefix(), "/_mini/static/VERSION")
+			body := strings.ReplaceAll(r.body, srv.site.static.prefix(), "/_mini/static/VERSION")
 			body = strings.ReplaceAll(body, head.Short, "SHA")
 			body = fullDate.ReplaceAllString(body, "DATE")
 			body = strings.ReplaceAll(body, srv.serving, "ROOT")

@@ -36,7 +36,7 @@ func newGistServer(t *testing.T, url string) (root string, srv *Server) {
 	commitAll(t, root, "Add todo")
 	writeFile(t, filepath.Join(root, "draft.md"), []byte("draft\n"))
 	writeFile(t, filepath.Join(root, "skip.local"), []byte("local\n"))
-	srv, err = New(Options{Root: root, Name: "0123abcd", Skip: []string{".git"}})
+	srv, err = New(ServerOptions{}, DirOptions{Root: root, Name: "0123abcd", Skip: []string{".git"}})
 	if err != nil {
 		t.Fatal(err)
 	}
