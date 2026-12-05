@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/babarot/gh-mini/internal/instance"
+	"github.com/babarot/gh-mini/internal/server"
 	"github.com/babarot/gh-mini/internal/version"
 )
 
@@ -623,10 +624,12 @@ func TestRunOpensServerRunning(t *testing.T) {
 
 	// A file below the directory, given from outside it, is opened in it
 	// too, though alone it would serve its own directory
+	// under the path the server serves the directory at
+	at := base + server.DirPrefix(root)
 	for _, tt := range []struct{ target, want string }{
-		{root, base + "/"},
-		{filepath.Join(root, "d.md"), base + "/d.md"},
-		{filepath.Join(root, "a", "b", "c.md"), base + "/a/b/c.md"},
+		{root, at + "/"},
+		{filepath.Join(root, "d.md"), at + "/d.md"},
+		{filepath.Join(root, "a", "b", "c.md"), at + "/a/b/c.md"},
 	} {
 		var stdout strings.Builder
 		done := make(chan error, 1)

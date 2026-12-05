@@ -36,6 +36,9 @@ func TestHandlerBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { srv.Close() })
+	if err := site.addDir(srv); err != nil {
+		t.Fatal(err)
+	}
 	h := srv.Handler()
 
 	get(t, h, "/docs/").expect(t, http.StatusOK,

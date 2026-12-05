@@ -239,7 +239,10 @@ func TestHTMLPage(t *testing.T) {
 // file: both are of one origin, so only the referrer tells them apart.
 func TestHTMLPageFromAnotherDir(t *testing.T) {
 	srv, _ := newPreviewServer(t)
-	srv.base = "/~/repo"
+	srv.base, srv.basePath = "/~/repo", "/~/repo"
+	if err := srv.site.addDir(srv); err != nil {
+		t.Fatal(err)
+	}
 	h := srv.Handler()
 	for ref, preview := range map[string]bool{
 		"/~/repo/":        true,
@@ -249,6 +252,8 @@ func TestHTMLPageFromAnotherDir(t *testing.T) {
 		"/~/other/x.html": false,
 		"/~/repo2/x.html": false,
 		"/_mini/changes":  false,
+		// Escaped otherwise than gh-mini does
+		"/%7e/repo/x.md": true,
 	} {
 		r := get(t, h, "/site/index.html?preview=1", from(ref))
 		if got := strings.Contains(r.body, `data-kind="html"`); got != preview {

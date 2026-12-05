@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"{{with .Mode}} data-mode="{{.}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .NotFound}}Not found · {{end}}gh-mini</title>
+<link rel="icon" href="{{.Static}}/assets/favicon.svg">
+<link rel="stylesheet" href="{{.Static}}/assets/markdown.css">
+<link rel="stylesheet" href="{{.Static}}/assets/app.css">
+<link rel="stylesheet" href="/_mini/theme/{{.Theme}}.css">
+</head>
+<body data-kind="list">
+<main class="markdown-body list-page">
+{{- if .NotFound}}
+<h1>Not found</h1>
+<p>gh-mini serves nothing at this path.{{if not .Shown}} <a href="/">The top page</a>{{end}}</p>
+{{- else}}
+<h1>gh-mini</h1>
+{{- end}}
+{{- if .Shown}}
+{{- if .Dirs}}
+<p>Directories served here:</p>
+<ul class="dirs">
+{{- range .Dirs}}
+  <li><a href="{{.Href}}">{{.Name}}</a> <code>{{.Path}}</code></li>
+{{- end}}
+</ul>
+{{- else}}
+<p>No directory is served here.</p>
+{{- end}}
+{{- else if not .NotFound}}
+<p>The directories served here are listed on this machine only, at localhost.</p>
+{{- end}}
+</main>
+</body>
+</html>

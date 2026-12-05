@@ -214,8 +214,9 @@ func (s *Server) fromOwnPage(r *http.Request) bool {
 	if err != nil || ref.Host != r.Host {
 		return false
 	}
-	p := ref.EscapedPath()
-	return s.base == "" || p == "/" || p == s.base || strings.HasPrefix(p, s.base+"/")
+	// Routed as the page was, so that a page of a directory served inside
+	// this one is not taken for one of this one's
+	return s.base == "" || ref.Path == "/" || s.site.dirFor(cleanPath(ref.Path)) == s
 }
 
 // previewURL is the file in the iframe of a page showing its preview.

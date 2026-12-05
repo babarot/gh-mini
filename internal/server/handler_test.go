@@ -131,6 +131,7 @@ func get(t *testing.T, h http.Handler, target string, edit ...func(*http.Request
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, target, nil)
 	req.Host = "localhost"
+	req.RemoteAddr = "127.0.0.1:50000"
 	for _, f := range edit {
 		f(req)
 	}

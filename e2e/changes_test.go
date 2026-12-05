@@ -72,7 +72,7 @@ func TestChangesInTree(t *testing.T) {
 	}
 	// The directory's page lists them too, the deleted file under docs
 	// in docs' sum
-	if !eval[bool](t, ctx, `document.querySelector(".files tr.changed.s-M a[href='/a.md']") !== null`) {
+	if !eval[bool](t, ctx, `[...document.querySelectorAll(".files tr.changed.s-M a")].some((l) => l.getAttribute("href") === `+q(a.path("/a.md"))+`)`) {
 		t.Error("a.md is not listed as modified")
 	}
 

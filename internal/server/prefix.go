@@ -21,3 +21,8 @@ func dirPrefix(root, home string) string {
 	p = strings.TrimSuffix(p, "/")
 	return (&url.URL{Path: p}).EscapedPath()
 }
+
+// DirPrefix is the path a server serves the directory at root under.
+func DirPrefix(root string) string {
+	return dirPrefix(root, homeDir())
+}

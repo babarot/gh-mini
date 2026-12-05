@@ -33,11 +33,11 @@ func TestTreeKeepsOpen(t *testing.T) {
 	open(t, ctx, a.URL("/a.md"))
 
 	run(t, ctx, chromedp.Click(row("docs")+" .label", chromedp.ByQuery))
-	waitFor(t, ctx, `location.pathname === "/docs/" && document.querySelector(".tree .row") !== null`)
+	waitFor(t, ctx, `location.pathname === `+q(a.path("/docs/"))+` && document.querySelector(".tree .row") !== null`)
 	run(t, ctx, chromedp.Click(row("src")+" .chevron", chromedp.ByQuery))
 	waitFor(t, ctx, openDirs+` === "docs,src"`)
 	run(t, ctx, chromedp.Click(row("src/main.go"), chromedp.ByQuery))
-	waitFor(t, ctx, `location.pathname === "/src/main.go" && document.querySelector(".tree .row") !== null`)
+	waitFor(t, ctx, `location.pathname === `+q(a.path("/src/main.go"))+` && document.querySelector(".tree .row") !== null`)
 	if got := eval[string](t, ctx, openDirs); got != "docs,src" {
 		t.Errorf("after opening a file: open %q, want docs,src", got)
 	}
@@ -89,7 +89,7 @@ func TestTreeKeyboard(t *testing.T) {
 	if got := eval[string](t, ctx, `document.querySelector(`+q(row("docs"))+`).getAttribute("aria-expanded")`); got != "false" {
 		t.Errorf("docs aria-expanded %q", got)
 	}
-	if got := eval[string](t, ctx, `location.pathname`); got != "/a.md" {
+	if got := eval[string](t, ctx, `location.pathname`); got != a.path("/a.md") {
 		t.Errorf("the keys left the page for %s", got)
 	}
 
@@ -116,7 +116,7 @@ func TestFinder(t *testing.T) {
 	run(t, ctx, chromedp.SendKeys(`[id="mini.tree-filter"]`, "rdme", chromedp.ByQuery))
 	waitFor(t, ctx, `document.querySelector(".tree .row.selected")?.dataset.path === "README.md"`)
 	run(t, ctx, chromedp.KeyEvent(kb.Enter))
-	waitFor(t, ctx, `location.pathname === "/README.md"`)
+	waitFor(t, ctx, `location.pathname === `+q(a.path("/README.md")))
 }
 
 // Expand all opens every directory, and they stay open; a tree too large
