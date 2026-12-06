@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.6.1](https://github.com/babarot/gh-mini/compare/v0.6.0...v0.6.1) - 2026-12-06
+### Improvements
+- Write a log when serving in the background by @babarot in https://github.com/babarot/gh-mini/pull/53
+- Replace the logo with a mascot by @babarot in https://github.com/babarot/gh-mini/pull/55
+
 ## [v0.6.0](https://github.com/babarot/gh-mini/compare/v0.5.0...v0.6.0) - 2026-12-06
 ### New Features
 - Switch between the directories served from the page by @babarot in https://github.com/babarot/gh-mini/pull/52
