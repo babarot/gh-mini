@@ -2,7 +2,7 @@
 
 gh-mini serves a directory as a small, local GitHub. The README and the [guides](docs/guides) tell what it does and how to use it; the documents below tell how it is meant to be built. Read the one for what you are about to change first.
 
-- [Flags and settings](docs/concepts/flags-and-settings.md): read before adding or changing a command line flag or a setting in the page's dialog. It tells which of the two an option is, and how they meet.
+- [Flags and settings](docs/concepts/flags-and-settings.md): read before adding or changing a command line flag or a setting in the page's dialog. It tells which of the two an option is, how they meet, and whether a flag is of the server, of a directory or of the command typed.
 
 A change users can see goes in the guide for it, and in the README only when it changes what gh-mini is.
 
