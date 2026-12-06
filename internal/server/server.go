@@ -243,6 +243,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/_mini/static/", s.site.static)
 	mux.HandleFunc("/_mini/theme/", s.site.serveTheme)
 	mux.HandleFunc("/_mini/events", s.site.serveEvents)
+	mux.HandleFunc("/_mini/dirs", s.site.serveDirs)
 	mux.Handle("/", s.mux)
 	return s.site.checkHost(mux)
 }

@@ -7,7 +7,7 @@ $ gh mini ~/notes
 gh-mini: serving /Users/me/notes at http://localhost:6419/~/notes/
 ```
 
-The top of the server, `http://localhost:6419/`, lists the directories it serves, when opened on this machine. gh-mini does not serve the root of the file system, whose path is the top, nor a directory out of the home directory whose path starts with `/~` or `/_mini`, which would be taken for another.
+The top of the server, `http://localhost:6419/`, lists the directories it serves, when opened on this machine. So does the button by the repository's name in a page, and `⌘K` (`Ctrl+K` on Windows and Linux) in the middle of the page, even while typing in a field: type to narrow them, and pick one to go to it. gh-mini does not serve the root of the file system, whose path is the top, nor a directory out of the home directory whose path starts with `/~` or `/_mini`, which would be taken for another.
 
 ## The port picks the gh-mini
 

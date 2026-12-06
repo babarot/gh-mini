@@ -114,6 +114,7 @@ func (site *Site) Handler() http.Handler {
 	mux.Handle("/_mini/static/", site.static)
 	mux.HandleFunc("/_mini/theme/", site.serveTheme)
 	mux.HandleFunc("/_mini/events", site.serveEvents)
+	mux.HandleFunc("/_mini/dirs", site.serveDirs)
 	mux.HandleFunc("/", site.route)
 	return site.checkHost(mux)
 }

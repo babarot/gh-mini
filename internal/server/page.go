@@ -96,6 +96,9 @@ type layout struct {
 	// viewer left it.
 	SidebarHidden bool
 	About         aboutView
+	// Switcher offers the other directories the site serves, to a page on
+	// this machine only
+	Switcher bool
 }
 
 func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind string) *page {
@@ -115,6 +118,7 @@ func (s *Server) newPage(r *http.Request, snap *workspace.Snapshot, rel, kind st
 		Boot:     s.site.boot,
 		Static:   s.site.static.prefix(),
 		About:    s.about(),
+		Switcher: fromThisMachine(r),
 	}}
 	p.Owner, p.Repo, _ = strings.Cut(s.ws.Repo(), "/")
 	if p.Repo == "" {

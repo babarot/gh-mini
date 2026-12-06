@@ -11,6 +11,7 @@ import { initMermaid } from "./mermaid.js";
 import { initPictures } from "./pictures.js";
 import { initLines } from "./lines.js";
 import { initGist } from "./gist.js";
+import { initSwitcher } from "./switcher.js";
 
 // Each part starts on its own, so that one failing leaves the rest working
 for (const init of [
@@ -18,6 +19,7 @@ for (const init of [
   initSettings,
   initMenu,
   initBranch,
+  initSwitcher,
   initLangs,
   initToc,
   initCopy,
