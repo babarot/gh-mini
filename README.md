@@ -25,6 +25,7 @@ One gh-mini serves every directory you open on its port, each under its path, su
 - themes, built in or written as CSS, each in light and dark
 - what changed since the last commit, in the tree and as diffs, and on a branch, since it left the default branch
 - live reload when files change
+- a switcher between the directories served, by the repository's name or with `⌘K`
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/demo-dark.png">

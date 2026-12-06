@@ -184,6 +184,83 @@ button.branch:has(+ .branch-panel:popover-open) { color: var(--fgColor-default);
 a.branch-row { color: var(--fgColor-default); }
 a.branch-row:hover { text-decoration: none; background: var(--mini-selected); }
 .branch-panel hr { margin: 4px 0; border: 0; border-top: 1px solid var(--borderColor-muted); }
+
+/* The switcher: the directories the server serves, under the button by
+   the repository's name, or in the middle of the page with ⌘K */
+.dir-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 28px;
+  padding: 0;
+  color: var(--fgColor-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mini-radius);
+  cursor: pointer;
+}
+.dir-switch:hover, .dir-switch:focus-visible { color: var(--fgColor-default); background: var(--mini-selected); }
+.repo .dir-switch .octicon { margin: 0; }
+.dirs-panel { width: min(420px, calc(100vw - 16px)); }
+.dirs-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 2px 6px;
+  padding: 0 8px;
+  color: var(--fgColor-muted);
+  border: 1px solid var(--borderColor-default);
+  border-radius: var(--mini-radius);
+}
+.dirs-filter input,
+.dirs-filter input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  font: inherit;
+  color: var(--fgColor-default);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  outline: 0;
+}
+.dirs-list { max-height: min(360px, 60vh); overflow: auto; }
+.dirs-row { align-items: center; }
+.dirs-row .octicon { margin-top: 0; }
+.dirs-row.selected { background: var(--mini-selected); }
+.dirs-text { flex: 1; min-width: 0; }
+.dirs-text b, .dirs-all b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dirs-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dirs-owner { font-weight: 400; color: var(--fgColor-muted); }
+.dirs-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--fgColor-muted);
+}
+.dirs-check { flex: none; width: 16px; color: var(--fgColor-accent); }
+.dirs-check .octicon { color: inherit; }
+.dirs-note { padding: 10px 8px; color: var(--fgColor-muted); }
+.dirs-palette {
+  width: min(560px, calc(100vw - 32px));
+  margin: 12vh auto auto;
+  padding: 6px;
+  color: var(--fgColor-default);
+  background: var(--bgColor-default);
+  border: 1px solid var(--borderColor-default);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.dirs-palette::backdrop { background: rgba(0, 0, 0, 0.25); }
+.dirs-palette .dirs-filter input { padding: 8px 0; font-size: 16px; }
+.dirs-palette hr { margin: 4px 0; border: 0; border-top: 1px solid var(--borderColor-muted); }
 /* The branch's pull request, colored by its state as GitHub colors it */
 .pr-chip {
   --mini-pr-color: #1f883d;
