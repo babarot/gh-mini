@@ -37,6 +37,8 @@ A gh-mini meant for this machine only, as with the default `--host localhost`, d
 
 `--background` (`-b`) gives the terminal back once the directory is served, after telling where. The directory stays served when the terminal is closed, until `--shutdown` names it. When no gh-mini is on the port, the one started so keeps serving in the background too. A gh-mini that cannot start tells why, and `--background` fails with it.
 
+A gh-mini serving in the background has no terminal to tell what goes wrong later, such as a file it cannot watch. It writes what it tells to a log instead, `$XDG_STATE_HOME/gh-mini/logs/<port>.log` (`~/.local/state/gh-mini/logs` without it), each line with its time, and says where once it serves; so does a gh-mini that opens another directory in it. The log begins anew each time a gh-mini starts on the port.
+
 ```sh
 gh mini -b ~/notes
 ```

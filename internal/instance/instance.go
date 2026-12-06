@@ -50,6 +50,9 @@ type Instance struct {
 	// Loopback tells that the server listens on this machine only, not
 	// to other machines.
 	Loopback bool `json:"loopback"`
+	// Log is the file the server writes what it tells to, when it serves
+	// in the background, and empty when it tells a terminal.
+	Log string `json:"log,omitempty"`
 
 	file string
 }
@@ -69,10 +72,11 @@ func Dir() (string, error) {
 	return filepath.Join(dir, "gh-mini", "servers"), nil
 }
 
-// Register writes the file for the server of this process, in dir. The
+// Register writes the file for the server of this process, in dir, with
+// the log it writes to, if any. The
 // Instance returned holds the token its Handler checks. Unregister removes
 // the file.
-func Register(dir string, port int, url, version string, loopback bool) (*Instance, error) {
+func Register(dir string, port int, url, version string, loopback bool, log string) (*Instance, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
@@ -85,6 +89,7 @@ func Register(dir string, port int, url, version string, loopback bool) (*Instan
 		Protocol: Protocol,
 		Version:  version,
 		Loopback: loopback,
+		Log:      log,
 		file:     filepath.Join(dir, strconv.Itoa(os.Getpid())+".json"),
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {

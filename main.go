@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,7 +45,8 @@ and serves it until ^C. A FILE in a directory served there is opened in
 it. ^C in the gh-mini that started the server stops every directory.
 
 With --background, it returns once serving, and keeps serving the
-directory until --shutdown names it.
+directory until --shutdown names it. Started so, the server writes what
+it tells to $XDG_STATE_HOME/gh-mini/logs/PORT.log, and says where.
 
 With a FILE, the current directory is served when it holds the file,
 unless it is your home directory or /, and the file is opened.
@@ -276,6 +279,24 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		}
 		return fmt.Errorf("%w; give gh-mini another port with -p", err)
 	}
+	// In the background, what it tells goes to a log as well, and only
+	// there once the gh-mini that started it has returned. ready writes
+	// to the terminal only
+	tty, ttyErr := stdout, stderr
+	var logged *logFile
+	if backgrounded {
+		addr, _ := ln.Addr().(*net.TCPAddr)
+		if logged, err = openLog(addr.Port); err != nil {
+			fmt.Fprintln(stderr, "gh-mini: what it tells from now on is lost:", err)
+		} else {
+			defer logged.Close()
+			stdout, stderr = logged.writer(stdout), logged.writer(stderr)
+			// The time is the log's, on every line
+			log.SetFlags(0)
+			log.SetOutput(stderr)
+			_ = debug.SetCrashOutput(logged.f, debug.CrashOptions{})
+		}
+	}
 	// HTML previews come from a second port, at an origin of the
 	// directory's own under localhost; without it they are shown as code.
 	// It listens on this machine whatever --host says, as the browser
@@ -335,7 +356,11 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	handler := site.Handler()
 	// Registered for other gh-mini to find, and for --list and --shutdown;
 	// a gh-mini that cannot be still serves its directory
-	if in, err := register(ln.Addr(), base); err != nil {
+	logPath := ""
+	if logged != nil {
+		logPath = logged.path
+	}
+	if in, err := register(ln.Addr(), base, logPath); err != nil {
 		fmt.Fprintln(stderr, "gh-mini: not found by other gh-mini nor listed:", err)
 	} else {
 		defer in.Unregister()
@@ -351,7 +376,13 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		openBrowser(url)
 	}
 	if backgrounded {
-		ready(stdout, stderr)
+		if logged != nil {
+			fmt.Fprintf(tty, "gh-mini: its log is at %s\n", logged.path)
+		}
+		ready(tty, ttyErr)
+		if logged != nil {
+			logged.detach()
+		}
 	}
 	err = serve(ctx, ln, handler)
 	// ^C stops the server, and every directory it serves with it
@@ -406,6 +437,9 @@ func openIn(ctx context.Context, in *instance.Instance, c config, req instance.O
 	unlock()
 	url := in.URL + o.Path
 	fmt.Fprintf(stdout, "gh-mini: serving %s at %s, on the gh-mini on port %d\n", o.Dir, url, in.Port)
+	if in.Log != "" {
+		fmt.Fprintf(stdout, "gh-mini: its log is at %s\n", in.Log)
+	}
 	if !c.noOpen {
 		openBrowser(url)
 	}
@@ -457,7 +491,7 @@ func loopbackHost(host string) bool {
 
 // register writes the file other gh-mini find the server by. It is
 // reached at base, where the browser is sent.
-func register(addr net.Addr, base string) (*instance.Instance, error) {
+func register(addr net.Addr, base, log string) (*instance.Instance, error) {
 	dir, err := instance.Dir()
 	if err != nil {
 		return nil, err
@@ -466,7 +500,7 @@ func register(addr net.Addr, base string) (*instance.Instance, error) {
 	if !ok {
 		return nil, fmt.Errorf("not a TCP address: %s", addr)
 	}
-	return instance.Register(dir, tcp.Port, base, version.String(), tcp.IP.IsLoopback())
+	return instance.Register(dir, tcp.Port, base, version.String(), tcp.IP.IsLoopback(), log)
 }
 
 // list prints the directories the servers running serve, a port, the
