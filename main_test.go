@@ -668,20 +668,37 @@ func TestRunOpensInServerOnPort(t *testing.T) {
 	}
 
 	// ^C in the second stops serving its directory, and the first keeps
-	// serving its own
+	// serving its own. The server lets go of it once it finds the
+	// request held closed, a moment after the second ends
 	second.stop(t)
-	if code := status(t, url); code != http.StatusNotFound {
-		t.Errorf("GET %s after ^C: %d, want 404", url, code)
-	}
+	waitStatus(t, url, http.StatusNotFound)
 	if code := status(t, "http://127.0.0.1:"+port+server.DirPrefix(root)+"/"); code != http.StatusOK {
 		t.Errorf("the first's directory after ^C in the second: %d", code)
 	}
 
-	// --shutdown with the directory takes it away, and its gh-mini ends
-	var stderr strings.Builder
+	// ^C in the third leaves the first's directory served, which the
+	// third held too, and --shutdown finds the second's no longer served
 	third.stop(t)
-	if err := shutdown([]stopTarget{parseTarget(other)}, &stderr); err == nil {
+	if code := status(t, "http://127.0.0.1:"+port+server.DirPrefix(root)+"/"); code != http.StatusOK {
+		t.Errorf("the first's directory after ^C in the third: %d", code)
+	}
+	if err := shutdown([]stopTarget{parseTarget(other)}, io.Discard); err == nil {
 		t.Error("--shutdown of a directory no longer served: no error")
+	}
+}
+
+// waitStatus waits until url answers with want.
+func waitStatus(t *testing.T, url string, want int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		code := status(t, url)
+		if code == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET %s: %d, want %d", url, code, want)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
