@@ -3,6 +3,7 @@
 gh-mini serves a directory as a small, local GitHub. The README and the [guides](docs/guides) tell what it does and how to use it; the documents below tell how it is meant to be built. Read the one for what you are about to change first.
 
 - [Flags and settings](docs/concepts/flags-and-settings.md): read before adding or changing a command line flag or a setting in the page's dialog. It tells which of the two an option is, how they meet, and whether a flag is of the server, of a directory or of the command typed.
+- [ADRs](docs/adr): the decisions later changes must keep, with what was rejected and why. Record a decision that sets the direction of the code as a new one, following `.claude/rules/adr.md`. GitHub is asked only through the gh CLI ([ADR-001](docs/adr/001-github-is-asked-through-the-gh-cli.md)).
 
 A change users can see goes in the guide for it, and in the README only when it changes what gh-mini is.
 
