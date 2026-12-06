@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.6.0](https://github.com/babarot/gh-mini/compare/v0.5.0...v0.6.0) - 2026-12-06
+### New Features
+- Switch between the directories served from the page by @babarot in https://github.com/babarot/gh-mini/pull/52
+### Improvements
+- Serve each directory's previews at an origin of its own by @babarot in https://github.com/babarot/gh-mini/pull/47
+- Serve a directory under the path it is known by by @babarot in https://github.com/babarot/gh-mini/pull/48
+- Open a directory in the gh-mini already on the port by @babarot in https://github.com/babarot/gh-mini/pull/49
+### Refactorings
+- Split server options into shared and per-directory ones by @babarot in https://github.com/babarot/gh-mini/pull/43
+- Let a directory's pages put a base before its URLs by @babarot in https://github.com/babarot/gh-mini/pull/45
+- Tell every directory's changes on one event stream by @babarot in https://github.com/babarot/gh-mini/pull/46
+
 ## [v0.5.0](https://github.com/babarot/gh-mini/compare/v0.4.0...v0.5.0) - 2026-12-05
 ### New Features
 - Read whether the origin is a gist, and what the gist holds by @babarot in https://github.com/babarot/gh-mini/pull/40
