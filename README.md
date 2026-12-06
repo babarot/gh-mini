@@ -1,11 +1,9 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="internal/server/assets/logo-dark.svg">
-    <img src="internal/server/assets/logo.svg" alt="gh-mini" width="160">
-  </picture>
-</p>
-
 # gh-mini
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="internal/server/assets/logo-dark.svg">
+  <img align="left" src="internal/server/assets/logo.svg" alt="gh-mini" width="96">
+</picture>
 
 A small, local GitHub for directories of Markdown.
 
