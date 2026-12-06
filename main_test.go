@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -462,7 +463,7 @@ func TestRunBackground(t *testing.T) {
 	var stdout, stderr strings.Builder
 	done := make(chan error, 1)
 	go func() {
-		done <- run([]string{"-b", "--no-open", "--host", "127.0.0.1", "-p", "0", "--preview-port", "0", root}, &stdout, &stderr)
+		done <- run([]string{"-b", "--no-open", "--host", "127.0.0.1", "-p", "0", "--preview-port", "0", "--theme", "nope", root}, &stdout, &stderr)
 	}()
 	select {
 	case err := <-done:
@@ -490,8 +491,76 @@ func TestRunBackground(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("GET: %s", resp.Status)
 	}
-	if err := shutdown([]stopTarget{parseTarget(root)}, io.Discard); err != nil {
+
+	// What it tells goes to its log too, each line with its time, and a
+	// gh-mini opening another directory in it tells where the log is
+	_, path, ok := strings.Cut(stdout.String(), "gh-mini: its log is at ")
+	if !ok {
+		t.Fatalf("stdout does not tell where the log is:\n%s", stdout.String())
+	}
+	path, _, _ = strings.Cut(path, "\n")
+	if want := filepath.Join(os.Getenv("XDG_STATE_HOME"), "gh-mini", "logs"); filepath.Dir(path) != want {
+		t.Errorf("log %s, want one in %s", path, want)
+	}
+	logged, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
+	}
+	stamped := regexp.MustCompile(`(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d gh-mini: `)
+	for _, want := range []string{`no theme "nope"`, "serving " + root} {
+		if !strings.Contains(string(logged), want) {
+			t.Errorf("the log does not tell %q:\n%s", want, logged)
+		}
+	}
+	if n := strings.Count(string(logged), "\n"); len(stamped.FindAllString(string(logged), -1)) != n {
+		t.Errorf("not every line of the log begins with its time:\n%s", logged)
+	}
+	port := regexp.MustCompile(`127\.0\.0\.1:(\d+)`).FindStringSubmatch(stdout.String())[1]
+	other := t.TempDir()
+	var again strings.Builder
+	if err := run([]string{"-b", "--no-open", "-p", port, other}, &again, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(again.String(), "gh-mini: its log is at "+path+"\n") {
+		t.Errorf("opening another directory does not tell where the log is:\n%s", again.String())
+	}
+	if err := shutdown([]stopTarget{parseTarget(port)}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Once the gh-mini that started it has returned, the log alone is
+// written to; each line begins with its time, a line written in parts too.
+func TestLogFile(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	l, err := openLog(6419)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tty strings.Builder
+	w := l.writer(&tty)
+	fmt.Fprint(w, "one\ntw")
+	fmt.Fprint(w, "o\n")
+	l.detach()
+	fmt.Fprint(w, "three\n")
+	l.Close()
+	if tty.String() != "one\ntwo\n" {
+		t.Errorf("the terminal got %q", tty.String())
+	}
+	b, err := os.ReadFile(l.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d (one|two|three)\n){3}$`).Match(b) {
+		t.Errorf("the log is %q", b)
+	}
+	// A gh-mini started again on the port begins it anew
+	if l, err = openLog(6419); err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	if b, _ := os.ReadFile(l.path); len(b) != 0 {
+		t.Errorf("the log kept %q", b)
 	}
 }
 

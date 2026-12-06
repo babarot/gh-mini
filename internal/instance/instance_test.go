@@ -42,7 +42,7 @@ func serve(t *testing.T, dir string, ctl Control) (*Instance, chan struct{}) {
 	ts.Start()
 	t.Cleanup(ts.Close)
 	addr, _ := ts.Listener.Addr().(*net.TCPAddr)
-	in, err := Register(dir, addr.Port, ts.URL+"/", "1.2.3", true)
+	in, err := Register(dir, addr.Port, ts.URL+"/", "1.2.3", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestListRemovesGone(t *testing.T) {
 	}
 	addr, _ := ln.Addr().(*net.TCPAddr)
 	ln.Close()
-	gone, err := Register(dir, addr.Port, "http://"+addr.String(), "1.2.3", true)
+	gone, err := Register(dir, addr.Port, "http://"+addr.String(), "1.2.3", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
