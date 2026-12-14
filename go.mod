@@ -1,6 +1,6 @@
 module github.com/babarot/gh-mini
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/alecthomas/chroma/v2 v2.27.0
