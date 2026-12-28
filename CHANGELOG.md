@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.6.2](https://github.com/babarot/gh-mini/compare/v0.6.1...v0.6.2) - 2026-12-28
+
+### Improvements
+- Open the browser with $BROWSER when it is set by @babarot in https://github.com/babarot/gh-mini/pull/72
+
 ## [v0.6.1](https://github.com/babarot/gh-mini/compare/v0.6.0...v0.6.1) - 2026-12-06
 ### Improvements
 - Write a log when serving in the background by @babarot in https://github.com/babarot/gh-mini/pull/53
