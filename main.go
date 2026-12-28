@@ -25,6 +25,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/shlex"
+
 	"github.com/babarot/gh-mini/internal/instance"
 	"github.com/babarot/gh-mini/internal/server"
 	"github.com/babarot/gh-mini/internal/version"
@@ -50,6 +52,9 @@ it tells to $XDG_STATE_HOME/gh-mini/logs/PORT.log, and says where.
 
 With a FILE, the current directory is served when it holds the file,
 unless it is your home directory or /, and the file is opened.
+
+The page is opened with the command in $BROWSER, when set, or else in the
+system's browser.
 
 --list prints the directories served, a port, the GitHub repository of
 its origin, if any, and a directory to a line. --shutdown stops the
@@ -373,7 +378,7 @@ func runCtx(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	unlock()
 
 	if !c.noOpen {
-		openBrowser(url)
+		openBrowser(url, stderr)
 	}
 	if backgrounded {
 		if logged != nil {
@@ -441,7 +446,7 @@ func openIn(ctx context.Context, in *instance.Instance, c config, req instance.O
 		fmt.Fprintf(stdout, "gh-mini: its log is at %s\n", in.Log)
 	}
 	if !c.noOpen {
-		openBrowser(url)
+		openBrowser(url, stderr)
 	}
 	if req.Background {
 		return nil
@@ -721,17 +726,37 @@ func resolve(arg string) (string, string, error) {
 	return root, "/" + filepath.ToSlash(rel), nil
 }
 
-func openBrowser(url string) {
-	var cmd string
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = "open"
-	case "windows":
-		cmd = "explorer"
-	default:
-		cmd = "xdg-open"
+// openBrowser opens url in the browser. One that cannot be started is told
+// to stderr and is no reason to stop: the URL is on the terminal already.
+func openBrowser(url string, stderr io.Writer) {
+	args, err := browserCommand(os.Getenv("BROWSER"), runtime.GOOS)
+	if err == nil {
+		args = append(args, url)
+		err = exec.Command(args[0], args[1:]...).Start()
 	}
-	_ = exec.Command(cmd, url).Start()
+	if err != nil {
+		fmt.Fprintln(stderr, "gh-mini: the browser was not opened:", err)
+	}
+}
+
+// browserCommand is the command, with its arguments, that opens a URL given
+// after them: the one in $BROWSER, split into words as a shell and gh do,
+// or, when it holds none, the system's.
+func browserCommand(browser, goos string) ([]string, error) {
+	args, err := shlex.Split(browser)
+	if err != nil {
+		return nil, fmt.Errorf("$BROWSER: %w", err)
+	}
+	if len(args) > 0 {
+		return args, nil
+	}
+	switch goos {
+	case "darwin":
+		return []string{"open"}, nil
+	case "windows":
+		return []string{"explorer"}, nil
+	}
+	return []string{"xdg-open"}, nil
 }
 
 func defaultThemesDir() string {
