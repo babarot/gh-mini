@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -583,6 +584,111 @@ func TestRunBackgroundFails(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "gh-mini: listen tcp") {
 		t.Errorf("stderr does not tell why:\n%s", stderr.String())
+	}
+}
+
+func TestBrowserCommand(t *testing.T) {
+	for _, tt := range []struct {
+		browser, goos string
+		want          []string
+	}{
+		{"", "darwin", []string{"open"}},
+		{"", "windows", []string{"explorer"}},
+		{"", "linux", []string{"xdg-open"}},
+		{"  ", "linux", []string{"xdg-open"}},
+		{"rex-open", "darwin", []string{"rex-open"}},
+		{"open -a 'Google Chrome'", "darwin", []string{"open", "-a", "Google Chrome"}},
+	} {
+		if got, err := browserCommand(tt.browser, tt.goos); err != nil || !slices.Equal(got, tt.want) {
+			t.Errorf("%q on %s: got %q, %v, want %q", tt.browser, tt.goos, got, err, tt.want)
+		}
+	}
+	if got, err := browserCommand("open -a 'Google", "darwin"); err == nil {
+		t.Errorf("a quote left open: got %q, want an error", got)
+	}
+}
+
+// fakeBrowser sets $BROWSER to a script writing its arguments to a file, a
+// line for each time it is run, and returns the file.
+func fakeBrowser(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the browser is a shell script")
+	}
+	dir := filepath.Join(t.TempDir(), "with space")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "browser")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$*\" >>\"$0.out\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BROWSER", "'"+script+"' --new")
+	return script + ".out"
+}
+
+// waitOpened waits until the fake browser has been given want.
+func waitOpened(t *testing.T, file, want string) {
+	t.Helper()
+	var got []byte
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if got, _ = os.ReadFile(file); string(got) == want {
+			return
+		}
+	}
+	t.Fatalf("the browser was given %q, want %q", got, want)
+}
+
+// $BROWSER opens the page of a gh-mini starting the server and of one
+// opening its directory there, but not with --no-open.
+func TestRunBrowser(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	file := fakeBrowser(t)
+	port := freePort(t)
+	first := startRun(t, "--no-open=false", "--host", "127.0.0.1", "-p", port, mkdirs(t))
+	waitOut(t, first.stdout, "gh-mini: serving ")
+	want := "--new " + urlOf(t, first.stdout.String()) + "\n"
+	waitOpened(t, file, want)
+
+	unopened := startRun(t, "-p", port, t.TempDir())
+	waitOut(t, unopened.stdout, ", on the gh-mini on port "+port)
+
+	second := startRun(t, "--no-open=false", "-p", port, t.TempDir())
+	waitOut(t, second.stdout, ", on the gh-mini on port "+port)
+	waitOpened(t, file, want+"--new "+urlOf(t, second.stdout.String())+"\n")
+}
+
+func TestRunBackgroundBrowser(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	file := fakeBrowser(t)
+	port := freePort(t)
+	var stdout, stderr strings.Builder
+	if err := run([]string{"-b", "--host", "127.0.0.1", "-p", port, "--preview-port", "0", mkdirs(t)}, &stdout, &stderr); err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr.String())
+	}
+	t.Cleanup(func() {
+		if err := shutdown([]stopTarget{parseTarget(port)}, io.Discard); err != nil {
+			t.Error(err)
+		}
+	})
+	want := "--new " + urlOf(t, stdout.String()) + "\n"
+	waitOpened(t, file, want)
+
+	var again strings.Builder
+	if err := run([]string{"-b", "-p", port, t.TempDir()}, &again, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	waitOpened(t, file, want+"--new "+urlOf(t, again.String())+"\n")
+}
+
+// A browser that cannot be started is told, and the directory served.
+func TestRunBrowserFails(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("BROWSER", filepath.Join(t.TempDir(), "nope"))
+	s := startRun(t, "--no-open=false", "--host", "127.0.0.1", "-p", "0", mkdirs(t))
+	waitOut(t, s.stderr, "gh-mini: the browser was not opened: ")
+	if code := status(t, urlOf(t, s.stdout.String())); code != http.StatusOK {
+		t.Errorf("GET: %d", code)
 	}
 }
 

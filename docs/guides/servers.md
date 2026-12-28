@@ -27,6 +27,16 @@ gh-mini: serving /Users/me/notes at http://localhost:6419/~/notes/todo.md, on th
 
 ^C in a gh-mini that opened its directory in another stops serving that directory, unless another gh-mini serves it too. ^C in the gh-mini that started the server stops it, and every directory with it. A gh-mini stops once it serves no directory.
 
+## The browser
+
+A gh-mini opens the directory or file it is given in the browser, whether it starts the server, opens it in one running, or serves in the background. When `$BROWSER` is set, it runs the command there with the URL as the last argument; otherwise it runs `open` on macOS, `explorer` on Windows and `xdg-open` elsewhere. The command may have arguments, with quotes around what holds spaces or backslashes:
+
+```sh
+BROWSER="open -a 'Google Chrome'" gh mini ~/notes
+```
+
+A command that cannot be started is told, and the directory is served all the same. `--no-open` opens nothing, whatever `$BROWSER` is.
+
 ## Flags given to a gh-mini running
 
 The flags of a directory, `--skip`, `--translations`, `--no-changes` and `--no-reload`, apply to the directory: given again, they open it again with them, and the pages open on it reload. The flags of the server, `--host`, `--preview-port`, `--theme` and `--theme-dir`, are those it was started with; given to a gh-mini that finds one running, they have no effect, and it says so. `--host` asking to show the directory to other machines is taken as it is when the server listens to them already. To start the server with others, stop it first.
