@@ -1,5 +1,7 @@
 # Changelog
 
+## [v0.6.3](https://github.com/babarot/gh-mini/compare/v0.6.2...v0.6.3) - 2027-01-01
+
 ## [v0.6.2](https://github.com/babarot/gh-mini/compare/v0.6.1...v0.6.2) - 2026-12-28
 
 ### Improvements
